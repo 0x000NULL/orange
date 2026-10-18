@@ -1,0 +1,32 @@
+/target/
+/tools/
+/traces/
+.env
+__pycache__/
+# Discs, VMUs, flash and saves are never committed (ORANGE_TESTS_DIR, ORANGE_ROMS)
+*.gdi
+*.cdi
+*.chd
+*.cue
+*.bin
+*.raw
+*.iso
+*.m3u
+*.zip
+*.7z
+*.vmu
+*.vms
+*.dci
+*.sav
+/saves/
+# Frames and dumps (contact sheets are reviewed, never committed)
+*.png
+!docs/branding/**/*.png
+*.flac
+*.wav
+# Shader and pipeline caches
+/shadercache/
+
+# Our own test programs: built outputs are committed, the build tree is not
+!tests/roms/bin/**
+/tests/roms/build/
