@@ -3,11 +3,9 @@
 
 use super::*;
 
-/// 64 KB of RAM at 8C000000h (any address is taken modulo its size), plus the CCN registers.
+/// 64 KB of RAM at 8C000000h (any address is taken modulo its size).
 struct Ram {
     mem: Vec<u8>,
-    expevt: u32,
-    tra: u32,
 }
 
 impl Ram {
@@ -16,7 +14,7 @@ impl Ram {
         for (i, w) in code.iter().enumerate() {
             mem[i * 2..i * 2 + 2].copy_from_slice(&w.to_le_bytes());
         }
-        Ram { mem, expevt: 0, tra: 0 }
+        Ram { mem }
     }
     fn at(&self, a: u32) -> usize {
         (a & 0xFFFF) as usize
@@ -44,14 +42,8 @@ impl Bus for Ram {
         self.mem[i..i + 2].copy_from_slice(&v.to_le_bytes());
     }
     fn write32(&mut self, a: u32, v: u32) {
-        match a {
-            EXPEVT => self.expevt = v,
-            TRA => self.tra = v,
-            _ => {
-                let i = self.at(a);
-                self.mem[i..i + 4].copy_from_slice(&v.to_le_bytes());
-            }
-        }
+        let i = self.at(a);
+        self.mem[i..i + 4].copy_from_slice(&v.to_le_bytes());
     }
 }
 
@@ -168,16 +160,16 @@ fn mov_l_pc_relative_aligns() {
 #[test]
 fn pc_relative_load_in_a_slot_is_slot_illegal() {
     // BRA +0; MOV.L @(0,PC),R1 in the slot
-    let (c, ram) = run(&[0xA000, 0xD100], 1, |c| c.vbr = 0x8C00_1000);
-    assert_eq!(ram.expevt, 0x1A0);
+    let (c, _) = run(&[0xA000, 0xD100], 1, |c| c.vbr = 0x8C00_1000);
+    assert_eq!(c.ccn.expevt, 0x1A0);
     assert_eq!(c.spc, 0x8C00_0000);
     assert_eq!(c.pc, 0x8C00_1100);
 }
 
 #[test]
 fn trapa_enters_vbr_plus_100() {
-    let (c, ram) = run(&[0xC312], 1, |c| c.vbr = 0x8C00_2000);
-    assert_eq!((ram.tra, ram.expevt), (0x48, 0x160));
+    let (c, _) = run(&[0xC312], 1, |c| c.vbr = 0x8C00_2000);
+    assert_eq!((c.ccn.tra, c.ccn.expevt), (0x48, 0x160));
     assert_eq!(c.spc, 0x8C00_0002);
     assert_eq!(c.pc, 0x8C00_2100);
     assert!(c.sr & SR_BL != 0 && c.sr & SR_RB != 0);
@@ -233,9 +225,9 @@ fn mac_l_without_s_is_64_bit() {
 
 #[test]
 fn unimplemented_fpu_op_is_counted() {
-    let (c, ram) = run(&[0xF17D], 1, |c| c.vbr = 0x8C00_3000); // FSRRA (not in the SH-4 manual)
+    let (c, _) = run(&[0xF17D], 1, |c| c.vbr = 0x8C00_3000); // FSRRA (not in the SH-4 manual)
     assert_eq!(c.unimplemented, 1);
-    assert_eq!(ram.expevt, 0x180);
+    assert_eq!(c.ccn.expevt, 0x180);
 }
 
 #[test]
@@ -274,12 +266,12 @@ fn snan_is_fraction_msb_set_and_gives_the_default_qnan() {
 
 #[test]
 fn denormal_with_dn_0_is_an_fpu_error_trap() {
-    let (c, ram) = fpu_run(&[0xF210], 1, |c| {
+    let (c, _) = fpu_run(&[0xF210], 1, |c| {
         c.set_fpscr(0); // DN = 0
         c.fr[1] = 0x0000_0001;
         c.fr[2] = 0x3F80_0000;
     });
-    assert_eq!(ram.expevt, 0x120);
+    assert_eq!(c.ccn.expevt, 0x120);
     assert!(c.fpscr & (1 << 17) != 0, "cause E");
     assert_eq!(c.fr[2], 0x3F80_0000, "destination unchanged");
     assert_eq!(c.pc, 0x8C00_4100);
@@ -299,12 +291,12 @@ fn denormal_with_dn_1_is_zero() {
 #[test]
 fn an_oui_enable_traps_even_when_exact() {
     // FADD 1 + 1 with EN.I set: traps, FR2 unchanged (the note on FADD)
-    let (c, ram) = fpu_run(&[0xF210], 1, |c| {
+    let (c, _) = fpu_run(&[0xF210], 1, |c| {
         c.set_fpscr(FPSCR_RESET | (1 << 7));
         c.fr[1] = 0x3F80_0000;
         c.fr[2] = 0x3F80_0000;
     });
-    assert_eq!(ram.expevt, 0x120);
+    assert_eq!(c.ccn.expevt, 0x120);
     assert_eq!(c.fr[2], 0x3F80_0000);
 }
 
@@ -361,12 +353,12 @@ fn fipr_and_ftrv() {
 
 #[test]
 fn fd_raises_fpu_disable() {
-    let (c, ram) = fpu_run(&[0xF210], 1, |c| c.set_sr(SR_MD | SR_FD));
-    assert_eq!(ram.expevt, 0x800);
+    let (c, _) = fpu_run(&[0xF210], 1, |c| c.set_sr(SR_MD | SR_FD));
+    assert_eq!(c.ccn.expevt, 0x800);
     assert_eq!(c.pc, 0x8C00_4100);
     // in a delay slot: 820h with SPC at the branch
-    let (c, ram) = fpu_run(&[0xA000, 0xF210], 1, |c| c.set_sr(SR_MD | SR_FD));
-    assert_eq!((ram.expevt, c.spc), (0x820, 0x8C00_0000));
+    let (c, _) = fpu_run(&[0xA000, 0xF210], 1, |c| c.set_sr(SR_MD | SR_FD));
+    assert_eq!((c.ccn.expevt, c.spc), (0x820, 0x8C00_0000));
 }
 
 #[test]
@@ -378,4 +370,150 @@ fn ftrc_saturates_and_nan_is_negative() {
     assert_eq!(c.fpul, 0x8000_0000);
     let (c, _) = fpu_run(&[0xF13D], 1, |c| c.fr[1] = (-2.75f32).to_bits());
     assert_eq!(c.fpul as i32, -2);
+}
+
+// --- MMU, store queues, OC RAM, interrupts (SH7750 hardware manual sections 3, 4, 19) ---
+
+/// MOV.L @R1,R2 with the MMU on and one 4 KB page: VA 00401000h -> PA 0C002000h.
+fn mapped(setup: impl FnOnce(&mut Sh4)) -> (Sh4, Ram) {
+    run(&[0x6212], 1, |c| {
+        c.vbr = 0x8C00_5000;
+        c.ccn.mmucr = 1; // AT
+        c.ccn.pteh = 0x0040_1000 | 7; // ASID 7
+        c.ccn.ptel = 0x0C00_2000 | (1 << 8) | (1 << 4) | (3 << 5) | (1 << 2); // V, 4 KB, PR=11, D
+        c.ldtlb();
+        c.r[1] = 0x0040_1234;
+        setup(c)
+    })
+}
+
+#[test]
+fn mmu_translates_through_the_utlb() {
+    let (c, _) = mapped(|_| {});
+    // Ram is 64 KB and takes PA 0C003234h modulo its size: 3234h, which holds 0 here; check the
+    // path by mapping onto our code instead.
+    assert_eq!(c.ccn.expevt, 0);
+    let (c, _) = run(&[0x6212, 0x0009], 1, |c| {
+        c.ccn.mmucr = 1;
+        c.ccn.pteh = 0x0040_0000;
+        c.ccn.ptel = 0x0C00_0000 | (1 << 8) | (1 << 4) | (3 << 5) | (1 << 2);
+        c.ldtlb();
+        c.r[1] = 0x0040_0000; // -> PA 0C000000h: our code, 6212h then 0009h
+    });
+    assert_eq!(c.r[2], 0x0009_6212);
+}
+
+#[test]
+fn a_tlb_miss_goes_to_vbr_plus_400() {
+    let (c, _) = mapped(|c| c.r[1] = 0x0050_0000);
+    assert_eq!(c.ccn.expevt, 0x040);
+    assert_eq!(c.pc, 0x8C00_5400);
+    assert_eq!(c.ccn.tea, 0x0050_0000);
+    assert_eq!(c.ccn.pteh, 0x0050_0000 | 7);
+}
+
+#[test]
+fn asid_mismatch_misses_and_shared_pages_hit() {
+    let (c, _) = mapped(|c| c.ccn.pteh = (c.ccn.pteh & !0xFF) | 8);
+    assert_eq!(c.ccn.expevt, 0x040);
+    let (c, _) = mapped(|c| {
+        c.ccn.utlb[0].sh = true;
+        c.ccn.pteh = (c.ccn.pteh & !0xFF) | 8;
+    });
+    assert_eq!(c.ccn.expevt, 0);
+}
+
+#[test]
+fn protection_and_initial_page_write() {
+    // MOV.L R2,@R1 to a read-only page (PR = 00, privileged): 0C0h
+    let (c, _) = run(&[0x2122], 1, |c| {
+        c.vbr = 0x8C00_5000;
+        c.ccn.mmucr = 1;
+        c.ccn.pteh = 0x0040_0000;
+        c.ccn.ptel = 0x0C00_2000 | (1 << 8) | (1 << 4) | (1 << 2);
+        c.ldtlb();
+        c.r[1] = 0x0040_0010;
+    });
+    assert_eq!(c.ccn.expevt, 0x0C0);
+    // a writable page with D = 0: initial page write 080h
+    let (c, _) = run(&[0x2122], 1, |c| {
+        c.vbr = 0x8C00_5000;
+        c.ccn.mmucr = 1;
+        c.ccn.pteh = 0x0040_0000;
+        c.ccn.ptel = 0x0C00_2000 | (1 << 8) | (1 << 4) | (1 << 5);
+        c.ldtlb();
+        c.r[1] = 0x0040_0010;
+    });
+    assert_eq!(c.ccn.expevt, 0x080);
+}
+
+#[test]
+fn unaligned_and_user_mode_address_errors() {
+    // MOV.L @R1,R2 at an odd address: 0E0h; nothing written
+    let (c, _) = run(&[0x6212], 1, |c| {
+        c.r[1] = 0x8C00_0101;
+        c.r[2] = 0x55;
+    });
+    // the exception switched to bank 1: the program's R0-R7 are in rbank now
+    assert_eq!((c.ccn.expevt, c.rbank[2]), (0x0E0, 0x55));
+    assert_eq!(c.ccn.tea, 0x8C00_0101);
+}
+
+#[test]
+fn a_faulting_post_increment_changes_nothing() {
+    // MOV.L @R1+,R2 with R1 unaligned: R1 and R2 unchanged
+    let (c, _) = run(&[0x6216], 1, |c| {
+        c.r[1] = 0x8C00_0102;
+        c.r[2] = 0x55;
+    });
+    assert_eq!((c.rbank[1], c.rbank[2]), (0x8C00_0102, 0x55));
+}
+
+#[test]
+fn store_queue_burst_lands_where_qacr_says() {
+    // MOV.L R2,@R1 (SQ0 word 1), then PREF @R1: 32 bytes to (QACR0[4:2] << 26) | addr[25:5]
+    let (_, mut ram) = run(&[0x2122, 0x0183], 2, |c| {
+        c.ccn.qacr[0] = 3 << 2; // area 3: 0C000000h
+        c.r[1] = 0xE000_0804; // SQ0, longword 1; external bits [25:5] = 800h
+        c.r[2] = 0xCAFE_F00D;
+    });
+    assert_eq!(ram.read32(0x0C00_0804), 0xCAFE_F00D);
+}
+
+#[test]
+fn oc_ram_mode_maps_7c000000() {
+    // CCR = OCE | ORA; MOV.L R2,@R1 at 7C001000h, then MOV.L @R3,R4 from 7C005000h (the same RAM
+    // area 1 slot, 8 KB later)
+    let (c, _) = run(&[0x2122, 0x6432], 2, |c| {
+        c.ccn.ccr = 1 | (1 << 5);
+        c.r[1] = 0x7C00_1000;
+        c.r[2] = 0x1234_5678;
+        c.r[3] = 0x7C00_5000;
+    });
+    assert_eq!(c.r[4], 0x1234_5678);
+}
+
+#[test]
+fn interrupts_enter_vbr_plus_600_with_the_next_pc() {
+    let mut c = cpu();
+    c.vbr = 0x8C00_6000;
+    c.set_sr(SR_MD); // IMASK 0, BL 0
+    c.pc = 0x8C00_0010;
+    assert!(c.accepts(5));
+    c.interrupt(0x400);
+    assert_eq!((c.spc, c.pc, c.ccn.intevt), (0x8C00_0010, 0x8C00_6600, 0x400));
+    assert!(!c.accepts(15), "BL masks everything");
+    let mut c = cpu();
+    c.set_sr(SR_MD | (6 << 4));
+    assert!(!c.accepts(6) && c.accepts(7));
+}
+
+#[test]
+fn ldtlb_uses_urc_and_ti_invalidates() {
+    let mut c = cpu();
+    c.ccn.mmucr = 5 << 10; // URC = 5
+    c.ccn.pteh = 0x0100_0000;
+    c.ccn.ptel = 1 << 8;
+    c.ldtlb();
+    assert!(c.ccn.utlb[5].v && c.ccn.utlb[5].vpn == 0x0100_0000);
 }

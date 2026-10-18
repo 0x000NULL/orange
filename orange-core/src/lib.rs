@@ -3,6 +3,7 @@
 pub mod boot;
 pub mod bus;
 pub mod disc;
+pub mod onchip;
 pub mod sh4;
 
 use std::io;
@@ -62,9 +63,19 @@ impl Dreamcast {
     pub fn run_field(&mut self) {
         let end = self.cpu.cycles + CYCLES_PER_FIELD;
         while self.cpu.cycles < end {
+            self.bus.onchip.now = self.cpu.cycles;
             self.cpu.step(&mut self.bus);
             if let Some(pc) = self.cpu.hle.take() {
                 boot::syscall(self, pc);
+            }
+            if self.cpu.cycles >= self.bus.onchip.next_event {
+                self.bus.onchip.now = self.cpu.cycles;
+                self.bus.onchip.service();
+            }
+            if let Some((level, code)) = self.bus.onchip.pending
+                && self.cpu.accepts(level)
+            {
+                self.cpu.interrupt(code);
             }
         }
         self.field += 1;

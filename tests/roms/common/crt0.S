@@ -5,6 +5,8 @@
 	.global	_start
 _start:
 	mov.l	stack_k, r15
+	mov.l	fpscr_k, r0		/* GCC's -m4 ABI: PR = 1 at every call, round to nearest */
+	lds	r0, fpscr
 	mov.l	bss_start_k, r0
 	mov.l	bss_end_k, r1
 	mov	#0, r2
@@ -21,6 +23,7 @@ _start:
 
 	.align	2
 stack_k:	.long	0x8D000000
+fpscr_k:	.long	0x00080000
 bss_start_k:	.long	__bss_start
 bss_end_k:	.long	__bss_end
 main_k:		.long	main

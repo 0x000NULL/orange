@@ -22,4 +22,13 @@ void ort_mailbox_start(void);
 void ort_heartbeat(void);
 void ort_status(u32 status, u32 failures);
 
+/* GCC's -m4 code keeps FPSCR.PR = 1 between statements and flips it with XOR, so single-precision
+   asm (FIPR, FTRV, FLDI1, FSQRT on FRn) must set PR = 0 itself and restore FPSCR before it ends.
+   Wrap the whole asm body: ORT_SINGLE_BEGIN body ORT_SINGLE_END, clobbering ORT_SINGLE_CLOBBERS. */
+#define ORT_SINGLE_BEGIN                                                                           \
+	"sts fpscr, r7\n\tmov.l 9f, r6\n\tand r7, r6\n\tlds r6, fpscr\n\tbra 8f\n\tnop\n\t"            \
+	".balign 4\n9: .long 0xFFF7FFFF\n8:\n\t"
+#define ORT_SINGLE_END "\n\tlds r7, fpscr"
+#define ORT_SINGLE_CLOBBERS "r6", "r7"
+
 #endif

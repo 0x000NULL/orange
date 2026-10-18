@@ -1,4 +1,4 @@
-//! `orange-test <disc> [--frames N] [--tty] [--expect TEXT] [--trace]`: boot a disc headless and
+//! `orange-test <disc> [--frames N] [--tty] [--expect TEXT] [--trace] [--bench]`: boot a disc headless and
 //! check it. Exit 0 = pass, 1 = a check failed, 2 = an error.
 
 use std::path::PathBuf;
@@ -11,6 +11,7 @@ fn main() -> ExitCode {
     let mut tty = false;
     let mut expect: Vec<String> = Vec::new();
     let mut trace = false;
+    let mut bench = false;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => match args.next().and_then(|v| v.parse().ok()) {
@@ -23,6 +24,7 @@ fn main() -> ExitCode {
                 None => return usage("--expect needs text"),
             },
             "--trace" => trace = true,
+            "--bench" => bench = true,
             s if s.starts_with("--") => return usage(&format!("unknown flag {s}")),
             s => disc = Some(PathBuf::from(s)),
         }
@@ -38,8 +40,20 @@ fn main() -> ExitCode {
     if trace && let Some(m) = &dc.hle.meta {
         eprintln!("IP.BIN: {:?} boot file {:?} areas {:?}", m.title, m.boot_file, m.areas);
     }
+    let t0 = std::time::Instant::now();
+    let c0 = dc.cpu.cycles;
     for _ in 0..frames {
         dc.run_field();
+    }
+    if bench {
+        let secs = t0.elapsed().as_secs_f64();
+        let instr = (dc.cpu.cycles - c0) as f64;
+        println!(
+            "{frames} fields in {secs:.3} s: {:.1} fields/s ({:.2}x real time), {:.1} MIPS",
+            frames as f64 / secs,
+            frames as f64 / secs / 59.94,
+            instr / secs / 1e6
+        );
     }
     let text = dc.tty();
     if tty {
@@ -67,6 +81,6 @@ fn main() -> ExitCode {
 }
 
 fn usage(why: &str) -> ExitCode {
-    eprintln!("orange-test: {why}\nusage: orange-test <disc> [--frames N] [--tty] [--expect TEXT] [--trace]");
+    eprintln!("orange-test: {why}\nusage: orange-test <disc> [--frames N] [--tty] [--expect TEXT] [--trace] [--bench]");
     ExitCode::from(2)
 }

@@ -18,7 +18,8 @@ mkdir -p build
 for dir in */; do
     name="${dir%/}"
     case "$name" in common|bin|build) continue ;; esac
-    $CC $CFLAGS $LDFLAGS -I common -T common/dc.ld common/crt0.S common/ort.c "$name"/*.c -lgcc -o "build/$name.elf"
+    srcs="$(ls "$name"/*.c "$name"/*.S 2>/dev/null | LC_ALL=C sort)"
+    $CC $CFLAGS $LDFLAGS -I common -T common/dc.ld common/crt0.S common/ort.c $srcs -lgcc -o "build/$name.elf"
 done
 $CC --version | head -1 > build/compiler.txt
 ls -l build

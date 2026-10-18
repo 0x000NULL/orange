@@ -211,9 +211,9 @@ impl Sh4 {
     }
 
     /// The 1111 group.
-    pub(super) fn exec_fpu<B: Bus>(&mut self, bus: &mut B, op: u16, pc: u32, slot_of: Option<u32>) {
+    pub(super) fn exec_fpu<B: Bus>(&mut self, bus: &mut B, op: u16, pc: u32, slot_of: Option<u32>) -> Option<()> {
         if self.fpu_disabled(bus, pc, slot_of) {
-            return;
+            return Some(());
         }
         let n = ((op >> 8) & 0xF) as usize;
         let m = ((op >> 4) & 0xF) as usize;
@@ -222,14 +222,16 @@ impl Sh4 {
         match op & 0xF {
             0x0..=0x3 => {
                 if pr && (n | m) & 1 != 0 {
-                    return self.unimpl(bus, op, pc, slot_of);
+                    self.unimpl(bus, op, pc, slot_of);
+                    return Some(());
                 }
                 let out = self.binop((op & 0xF) as u8, n, m, pr);
                 self.write_or_trap(bus, out, n, pr, pc, slot_of);
             }
             0x4 | 0x5 => {
                 if pr && (n | m) & 1 != 0 {
-                    return self.unimpl(bus, op, pc, slot_of);
+                    self.unimpl(bus, op, pc, slot_of);
+                    return Some(());
                 }
                 if !self.fcmp(op & 0xF == 0x5, n, m, pr) {
                     self.fpu_trap(bus, pc, slot_of);
@@ -237,28 +239,28 @@ impl Sh4 {
             }
             0x6 => {
                 let a = self.r[0].wrapping_add(self.r[m]);
-                self.fload(bus, a, n, sz);
+                self.fload(bus, a, n, sz)?;
             }
             0x7 => {
                 let a = self.r[0].wrapping_add(self.r[n]);
-                self.fstore(bus, a, m, sz);
+                self.fstore(bus, a, m, sz)?;
             }
             0x8 => {
                 let a = self.r[m];
-                self.fload(bus, a, n, sz);
+                self.fload(bus, a, n, sz)?;
             }
             0x9 => {
                 let a = self.r[m];
-                self.fload(bus, a, n, sz);
+                self.fload(bus, a, n, sz)?;
                 self.r[m] = a.wrapping_add(if sz { 8 } else { 4 });
             }
             0xA => {
                 let a = self.r[n];
-                self.fstore(bus, a, m, sz);
+                self.fstore(bus, a, m, sz)?;
             }
             0xB => {
                 let a = self.r[n].wrapping_sub(if sz { 8 } else { 4 });
-                self.fstore(bus, a, m, sz);
+                self.fstore(bus, a, m, sz)?;
                 self.r[n] = a;
             }
             0xC => {
@@ -273,13 +275,15 @@ impl Sh4 {
             0xE => {
                 // FMAC FR0,FRm,FRn (single only)
                 if pr {
-                    return self.unimpl(bus, op, pc, slot_of);
+                    self.unimpl(bus, op, pc, slot_of);
+                    return Some(());
                 }
                 let out = self.fmac(n, m);
                 self.write_or_trap(bus, out, n, false, pc, slot_of);
             }
             _ => self.unimpl(bus, op, pc, slot_of),
         }
+        Some(())
     }
 
     fn write_or_trap<B: Bus>(&mut self, bus: &mut B, out: Outcome, n: usize, double: bool, pc: u32, slot_of: Option<u32>) {
@@ -290,26 +294,28 @@ impl Sh4 {
         }
     }
 
-    fn fload<B: Bus>(&mut self, bus: &mut B, a: u32, n: usize, sz: bool) {
+    fn fload<B: Bus>(&mut self, bus: &mut B, a: u32, n: usize, sz: bool) -> Option<()> {
         if sz {
             // A pair: FR(2n) at the lower address (manual 2.5 note: the halves of a 64-bit access are
             // reversed in little-endian mode).
-            let hi = bus.read32(a);
-            let lo = bus.read32(a.wrapping_add(4));
+            let hi = self.rd32(bus, a)?;
+            let lo = self.rd32(bus, a.wrapping_add(4))?;
             self.set_pair(n, ((hi as u64) << 32) | lo as u64);
         } else {
-            self.fr[n] = bus.read32(a);
+            self.fr[n] = self.rd32(bus, a)?;
         }
+        Some(())
     }
 
-    fn fstore<B: Bus>(&mut self, bus: &mut B, a: u32, m: usize, sz: bool) {
+    fn fstore<B: Bus>(&mut self, bus: &mut B, a: u32, m: usize, sz: bool) -> Option<()> {
         if sz {
             let v = self.pair(m);
-            bus.write32(a, (v >> 32) as u32);
-            bus.write32(a.wrapping_add(4), v as u32);
+            self.wr32(bus, a, (v >> 32) as u32)?;
+            self.wr32(bus, a.wrapping_add(4), v as u32)?;
         } else {
-            bus.write32(a, self.fr[m]);
+            self.wr32(bus, a, self.fr[m])?;
         }
+        Some(())
     }
 
     /// FADD (0), FSUB (1), FMUL (2), FDIV (3): FRn op FRm.

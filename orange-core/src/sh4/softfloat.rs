@@ -350,7 +350,7 @@ pub fn div(a: u64, b: u64, fmt: Fmt, env: Env) -> (u64, Flags) {
     let (eb, mb) = unpack(b);
     let n = (ma as u128) << 64;
     let q = n / mb as u128;
-    let sticky = (n % mb as u128 != 0) as u128;
+    let sticky = (!n.is_multiple_of(mb as u128)) as u128;
     // value = q / 2^64 * 2^(ea - eb); with the sticky bit below: (2q | s) / 2^65.
     round_pack(sign, ea - eb + 62, (q << 1) | sticky, fmt, env)
 }
@@ -542,7 +542,7 @@ pub fn sqrt(d: u64, fmt: Fmt, env: Env) -> (u64, Flags) {
     // value = m * 2^(e - 63); take n = m << s with (e - 63 - s) even, s in {63, 64}.
     let s = if (e - 63 - 63).rem_euclid(2) == 0 { 63 } else { 64 };
     let n = (m as u128) << s;
-    let h = (e - 63 - s as i32) / 2;
+    let h = (e - 63 - s) / 2;
     let r = isqrt(n);
     let sticky = (r as u128 * r as u128 != n) as u128;
     // sqrt = (r + frac) * 2^h; (2r | sticky) / 2 * 2^h = sig / 2^127 * 2^(h + 126).

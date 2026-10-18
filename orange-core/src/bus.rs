@@ -5,8 +5,12 @@
 //! modified 2000-11-18): areas 0 (boot ROM 2 MB, flash 256 KB, hardware registers), 1 (video RAM,
 //! 8 MB), 3 (system RAM, 16 MB), 4 (tile accelerator input). Everything not modelled yet is a plain
 //! register file, counted in `unmodelled`, so tests can see what a program touched.
+//!
+//! The CPU resolves virtual addresses (`sh4::mmu`): the bus sees physical addresses, or P4 addresses
+//! for the on-chip modules (`onchip`). The CCN registers stay in the CPU.
 
-use crate::sh4::{self, Bus};
+use crate::onchip::OnChip;
+use crate::sh4::Bus;
 use std::collections::HashMap;
 
 pub const RAM_SIZE: usize = 16 << 20;
@@ -17,6 +21,7 @@ pub const VRAM_SIZE: usize = 8 << 20;
 /// SCIF (manual table 16.2): the transmit FIFO data register and the status register.
 pub const SCFTDR2: u32 = 0xFFE8_000C;
 pub const SCFSR2: u32 = 0xFFE8_0010;
+pub const SCSCR2: u32 = 0xFFE8_0008;
 /// SCFSR2's TEND and TDFE: the transmitter is always empty and ready (output is immediate).
 const SCFSR2_READY: u16 = 0x0060;
 
@@ -27,9 +32,8 @@ pub struct Machine {
     pub vram: Vec<u8>,
     /// Bytes sent through the SCIF: our programs' TTY.
     pub serial: Vec<u8>,
-    pub expevt: u32,
-    pub tra: u32,
-    pub intevt: u32,
+    /// TMU, INTC, RTC, DMAC and the other P4 modules.
+    pub onchip: OnChip,
     /// Registers and areas not modelled yet, by address (all access sizes share one map).
     regs: HashMap<u32, u32>,
     /// Accesses that went to `regs`.
@@ -63,9 +67,7 @@ impl Machine {
             flash: vec![0xFF; FLASH_SIZE],
             vram: vec![0; VRAM_SIZE],
             serial: Vec::new(),
-            expevt: 0,
-            tra: 0,
-            intevt: 0,
+            onchip: OnChip::default(),
             regs: HashMap::new(),
             unmodelled: 0,
             rom_writes: 0,
@@ -90,10 +92,9 @@ impl Machine {
 
     fn reg_read(&mut self, a: u32) -> u32 {
         match a {
-            sh4::EXPEVT => self.expevt,
-            sh4::TRA => self.tra,
-            0xFF00_0028 => self.intevt,
             SCFSR2 => SCFSR2_READY as u32,
+            SCSCR2 => (self.onchip.scif_tie as u32) << 7 | self.onchip.read(a) & !0x80,
+            0xFF80_0000..=0xFFFF_FFFF => self.onchip.read(a),
             _ => {
                 self.unmodelled += 1;
                 self.regs.get(&a).copied().unwrap_or(0)
@@ -103,16 +104,70 @@ impl Machine {
 
     fn reg_write(&mut self, a: u32, v: u32) {
         match a {
-            sh4::EXPEVT => self.expevt = v,
-            sh4::TRA => self.tra = v,
-            0xFF00_0028 => self.intevt = v,
             SCFTDR2 => self.serial.push(v as u8),
             SCFSR2 => {} // flags clear on write; ours are always "ready"
+            SCSCR2 => {
+                self.onchip.scif_tie = v & 0x80 != 0;
+                self.onchip.write(a, v);
+            }
+            0xFF80_0000..=0xFFFF_FFFF => {
+                if let Some(ch) = self.onchip.write(a, v) {
+                    self.run_dma(ch);
+                }
+            }
             _ => {
                 self.unmodelled += 1;
                 self.regs.insert(a, v);
             }
         }
+    }
+
+    /// Runs a DMAC channel's auto-request transfer to its end at once (14.3), then sets TE.
+    fn run_dma(&mut self, ch: usize) {
+        let c = self.onchip.dmac.ch[ch].clone();
+        let unit: u32 = match (c.chcr >> 4) & 7 {
+            0 => 8,
+            1 => 1,
+            2 => 2,
+            3 => 4,
+            _ => 32,
+        };
+        let count = if c.dmatcr == 0 { 1 << 24 } else { c.dmatcr };
+        let step = |mode: u32| -> i64 {
+            match mode {
+                1 => unit as i64,
+                2 => -(unit as i64),
+                _ => 0,
+            }
+        };
+        let (ds, ss) = (step((c.chcr >> 14) & 3), step((c.chcr >> 12) & 3));
+        let (mut s, mut d) = (c.sar, c.dar);
+        for _ in 0..count {
+            match unit {
+                1 => {
+                    let b = self.read8(s);
+                    self.write8(d, b);
+                }
+                2 => {
+                    let h = self.read16(s);
+                    self.write16(d, h);
+                }
+                _ => {
+                    for i in (0..unit).step_by(4) {
+                        let w = self.read32(s.wrapping_add(i));
+                        self.write32(d.wrapping_add(i), w);
+                    }
+                }
+            }
+            s = (s as i64 + ss) as u32;
+            d = (d as i64 + ds) as u32;
+        }
+        let c = &mut self.onchip.dmac.ch[ch];
+        c.sar = s;
+        c.dar = d;
+        c.dmatcr = 0;
+        c.chcr |= 2;
+        self.onchip.refresh();
     }
 
     /// Copies bytes into memory at a CPU address (loaders; RAM, VRAM, ROM and flash only).
