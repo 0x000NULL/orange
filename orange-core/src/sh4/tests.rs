@@ -517,3 +517,54 @@ fn ldtlb_uses_urc_and_ti_invalidates() {
     c.ldtlb();
     assert!(c.ccn.utlb[5].v && c.ccn.utlb[5].vpn == 0x0100_0000);
 }
+
+#[test]
+fn fast_paths_match_the_model() {
+    // FIPR FV0,FV4 and FTRV XMTRX,FV0 over random operand mixes: the fast paths on and off must
+    // leave the same registers, FPSCR and exception state.
+    let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+    let mut rnd = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    let value = |r: u64| -> u32 {
+        let sign = ((r >> 40) as u32 & 1) << 31;
+        let frac = (r >> 8) as u32 & 0x7F_FFFF;
+        sign | match r % 16 {
+            0 => 0,
+            1 => frac.max(1),                                     // denormal
+            2 => 0x7F80_0000,                                     // infinity
+            3 => 0x7F80_0000 | frac.max(1),                       // NaN (either kind)
+            4..=6 => (((r >> 32) as u32 % 254 + 1) << 23) | frac, // any normal exponent
+            _ => ((((r >> 32) as u32 % 40) + 107) << 23) | frac,  // ordinary magnitudes
+        }
+    };
+    for case in 0..200_000u32 {
+        let fr: [u32; 16] = std::array::from_fn(|_| value(rnd()));
+        let xf: [u32; 16] = std::array::from_fn(|_| value(rnd()));
+        let r = rnd();
+        let mut fpscr = 0x0004_0001 & if r & 1 != 0 { !0 } else { !fpu::FPSCR_DN };
+        fpscr = (fpscr & !3) | ((r >> 1) as u32 & 1);
+        if r % 8 == 0 {
+            fpscr |= (r >> 8) as u32 & 0xF80; // some enables
+        }
+        let op = if case % 2 == 0 { 0xF4ED } else { 0xF1FD };
+        let mut outs = Vec::new();
+        for model_only in [true, false] {
+            fpu::MODEL_ONLY.with(|m| m.set(model_only));
+            let mut ram = Ram::new(&[]);
+            let mut c = cpu();
+            c.fr = fr;
+            c.xf = xf;
+            c.fpscr = fpscr;
+            c.next_pc = c.pc.wrapping_add(2);
+            let pc = c.pc;
+            let _ = c.exec(&mut ram, op, pc, None);
+            outs.push((c.fr, c.fpscr, c.next_pc, c.ccn.expevt));
+        }
+        fpu::MODEL_ONLY.with(|m| m.set(false));
+        assert_eq!(outs[0], outs[1], "case {case}: op {op:04X} fr {fr:08X?} xf {xf:08X?} fpscr {fpscr:08X}");
+    }
+}

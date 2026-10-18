@@ -524,6 +524,13 @@ impl Sh4 {
                 self.fpscr &= !CAUSE;
                 let a: [u32; 4] = std::array::from_fn(|i| self.fr[vm + i]);
                 let b: [u32; 4] = std::array::from_fn(|i| self.fr[vn + i]);
+                if self.fpscr & ENABLE_OUI == 0
+                    && let Some(v) = fipr_fast(&a, &b)
+                {
+                    self.raise(I);
+                    self.fr[vn + 3] = v;
+                    return;
+                }
                 let out = self.fipr(a, b).and_then(|v| self.fipr_check(v));
                 match out {
                     Some(v) => self.fr[vn + 3] = v,
@@ -684,9 +691,20 @@ impl Sh4 {
     /// V/O/U/I is enabled, else the four results (the manual's model).
     fn ftrv<B: Bus>(&mut self, bus: &mut B, vn: usize, pc: u32, slot_of: Option<u32>) {
         self.fpscr &= !CAUSE;
+        let v: [u32; 4] = std::array::from_fn(|i| self.fr[vn + i]);
+        if self.fpscr & ENABLE_VOUI == 0 {
+            let rows: [[u32; 4]; 4] = std::array::from_fn(|i| std::array::from_fn(|j| self.xf[i + 4 * j]));
+            if let (Some(r0), Some(r1), Some(r2), Some(r3)) =
+                (fipr_fast(&v, &rows[0]), fipr_fast(&v, &rows[1]), fipr_fast(&v, &rows[2]), fipr_fast(&v, &rows[3]))
+            {
+                // What the model leaves: I raised by each row, nothing else.
+                self.raise(I);
+                self.fr[vn..vn + 4].copy_from_slice(&[r0, r1, r2, r3]);
+                return;
+            }
+        }
         let saved = self.fpscr;
         self.fpscr &= !ENABLE_VOUI;
-        let v: [u32; 4] = std::array::from_fn(|i| self.fr[vn + i]);
         let mut out = [0u32; 4];
         let mut acc = saved;
         for (i, o) in out.iter_mut().enumerate() {
@@ -702,6 +720,39 @@ impl Sh4 {
         }
         self.fr[vn..vn + 4].copy_from_slice(&out);
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests set this to run the model alone, to compare it with the fast paths.
+    pub(super) static MODEL_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// FIPR's fast path, exactly the manual's model where it applies: every operand a normal number or
+/// a true zero (no denormal, infinity or NaN), and a normal result. Then the model's only effect
+/// besides the result is raising I (`fipr_check`: no overflow, not tiny, not zero). None sends the
+/// caller to the model. `fast_paths_match_the_model` checks the equality.
+#[inline]
+fn fipr_fast(a: &[u32; 4], b: &[u32; 4]) -> Option<u32> {
+    #[cfg(test)]
+    if MODEL_ONLY.with(|m| m.get()) {
+        return None;
+    }
+    let plain = |x: u32| {
+        let e = (x >> 23) & 0xFF;
+        (e != 0 && e != 0xFF) || x & 0x7FFF_FFFF == 0
+    };
+    if !(a.iter().all(|&x| plain(x)) && b.iter().all(|&x| plain(x))) {
+        return None;
+    }
+    let mlt: [f64; 4] = std::array::from_fn(|i| {
+        let p = (f32::from_bits(a[i]) as f64 * f32::from_bits(b[i]) as f64).to_bits();
+        f64::from_bits((p & 0xFFFF_FFFF_FF00_0000) | 0x0080_0000)
+    });
+    let sum = (mlt[0] + (mlt[1] + mlt[2] + mlt[3])).to_bits() & 0xFFFF_FFFF_FF80_0000;
+    let dst = (f64::from_bits(sum) as f32).to_bits();
+    let e = (dst >> 23) & 0xFF;
+    (e != 0 && e != 0xFF).then_some(dst)
 }
 
 /// Whether a softfloat result's magnitude is below the format's smallest normal (zero included).
