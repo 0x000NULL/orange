@@ -233,7 +233,7 @@ fn mac_l_without_s_is_64_bit() {
 
 #[test]
 fn unimplemented_fpu_op_is_counted() {
-    let (c, ram) = run(&[0xF12C], 1, |c| c.vbr = 0x8C00_3000); // FMOV
+    let (c, ram) = run(&[0xF17D], 1, |c| c.vbr = 0x8C00_3000); // FSRRA (not in the SH-4 manual)
     assert_eq!(c.unimplemented, 1);
     assert_eq!(ram.expevt, 0x180);
 }
@@ -243,4 +243,139 @@ fn hle_trap_is_reported() {
     let (c, _) = run(&[HLE_TRAP], 1, |_| {});
     assert_eq!(c.hle, Some(0x8C00_0000));
     assert_eq!(c.unimplemented, 0);
+}
+
+// --- FPU (section 6 and section 9's models) ---
+
+fn fpu_run(code: &[u16], steps: usize, setup: impl FnOnce(&mut Sh4)) -> (Sh4, Ram) {
+    run(code, steps, |c| {
+        c.vbr = 0x8C00_4000;
+        setup(c)
+    })
+}
+
+#[test]
+fn snan_is_fraction_msb_set_and_gives_the_default_qnan() {
+    // FADD FR1,FR2: FR1 = 7FC00000 (signaling on the SH-4) -> V, FR2 = 7FBFFFFF
+    let (c, _) = fpu_run(&[0xF210], 1, |c| {
+        c.fr[1] = 0x7FC0_0000;
+        c.fr[2] = 0x3F80_0000;
+    });
+    assert_eq!(c.fr[2], 0x7FBF_FFFF);
+    assert!(c.fpscr & (1 << 16) != 0, "cause V");
+    // A qNaN (7F800001) gives the default qNaN with no exception
+    let (c, _) = fpu_run(&[0xF210], 1, |c| {
+        c.fr[1] = 0x7F80_0001;
+        c.fr[2] = 0x3F80_0000;
+    });
+    assert_eq!(c.fr[2], 0x7FBF_FFFF);
+    assert_eq!(c.fpscr & (0x3F << 12), 0);
+}
+
+#[test]
+fn denormal_with_dn_0_is_an_fpu_error_trap() {
+    let (c, ram) = fpu_run(&[0xF210], 1, |c| {
+        c.set_fpscr(0); // DN = 0
+        c.fr[1] = 0x0000_0001;
+        c.fr[2] = 0x3F80_0000;
+    });
+    assert_eq!(ram.expevt, 0x120);
+    assert!(c.fpscr & (1 << 17) != 0, "cause E");
+    assert_eq!(c.fr[2], 0x3F80_0000, "destination unchanged");
+    assert_eq!(c.pc, 0x8C00_4100);
+}
+
+#[test]
+fn denormal_with_dn_1_is_zero() {
+    // FPSCR's reset value has DN = 1: 1.0 + denormal = 1.0 exactly
+    let (c, _) = fpu_run(&[0xF210], 1, |c| {
+        c.fr[1] = 0x0000_0001;
+        c.fr[2] = 0x3F80_0000;
+    });
+    assert_eq!(c.fr[2], 0x3F80_0000);
+    assert_eq!(c.fpscr & (0x3F << 12), 0);
+}
+
+#[test]
+fn an_oui_enable_traps_even_when_exact() {
+    // FADD 1 + 1 with EN.I set: traps, FR2 unchanged (the note on FADD)
+    let (c, ram) = fpu_run(&[0xF210], 1, |c| {
+        c.set_fpscr(FPSCR_RESET | (1 << 7));
+        c.fr[1] = 0x3F80_0000;
+        c.fr[2] = 0x3F80_0000;
+    });
+    assert_eq!(ram.expevt, 0x120);
+    assert_eq!(c.fr[2], 0x3F80_0000);
+}
+
+#[test]
+fn round_to_zero_and_overflow_to_max() {
+    // FMUL FR1,FR2: 3e38 * 10 with RZ -> 7F7FFFFF, O and I
+    let (c, _) = fpu_run(&[0xF212], 1, |c| {
+        c.set_fpscr(FPSCR_RESET | 1);
+        c.fr[1] = 10.0f32.to_bits();
+        c.fr[2] = 3.0e38f32.to_bits();
+    });
+    assert_eq!(c.fr[2], 0x7F7F_FFFF);
+    assert_eq!((c.fpscr >> 12) & 0x1F, 0b00101);
+}
+
+#[test]
+fn frchg_swaps_banks_and_fschg_moves_pairs_high_word_first() {
+    // FRCHG; then FR0 is the old XF0
+    let (c, _) = fpu_run(&[0xFBFD], 1, |c| {
+        c.fr[0] = 1;
+        c.xf[0] = 2;
+    });
+    assert_eq!((c.fr[0], c.xf[0], c.fpscr & FPSCR_FR != 0), (2, 1, true));
+    // FSCHG; FMOV DR2,@R1 -> FR2 at the lower address, FR3 above
+    let (_, mut ram) = fpu_run(&[0xF3FD, 0xF12A], 2, |c| {
+        c.r[1] = 0x8C00_0800;
+        c.fr[2] = 0x1111_1111;
+        c.fr[3] = 0x2222_2222;
+    });
+    assert_eq!((ram.read32(0x8C00_0800), ram.read32(0x8C00_0804)), (0x1111_1111, 0x2222_2222));
+}
+
+#[test]
+fn fipr_and_ftrv() {
+    // FIPR FV0,FV4 (1111 0100 1110 1101... n = FV4, m = FV0): (1,2,3,4).(5,6,7,8) = 70 -> FR7
+    let (c, _) = fpu_run(&[0xF4ED], 1, |c| {
+        for i in 0..4 {
+            c.fr[i] = (i as f32 + 1.0).to_bits();
+            c.fr[4 + i] = (i as f32 + 5.0).to_bits();
+        }
+    });
+    assert_eq!(f32::from_bits(c.fr[7]), 70.0);
+    assert!(c.fpscr & (1 << 12) != 0, "FIPR always sets I");
+    // FTRV XMTRX,FV0 with XMTRX = 2 * identity: FV0 doubles
+    let (c, _) = fpu_run(&[0xF1FD], 1, |c| {
+        for i in 0..4 {
+            c.fr[i] = (i as f32 + 1.0).to_bits();
+            c.xf[i * 5] = 2.0f32.to_bits();
+        }
+    });
+    let v: Vec<f32> = (0..4).map(|i| f32::from_bits(c.fr[i])).collect();
+    assert_eq!(v, [2.0, 4.0, 6.0, 8.0]);
+}
+
+#[test]
+fn fd_raises_fpu_disable() {
+    let (c, ram) = fpu_run(&[0xF210], 1, |c| c.set_sr(SR_MD | SR_FD));
+    assert_eq!(ram.expevt, 0x800);
+    assert_eq!(c.pc, 0x8C00_4100);
+    // in a delay slot: 820h with SPC at the branch
+    let (c, ram) = fpu_run(&[0xA000, 0xF210], 1, |c| c.set_sr(SR_MD | SR_FD));
+    assert_eq!((ram.expevt, c.spc), (0x820, 0x8C00_0000));
+}
+
+#[test]
+fn ftrc_saturates_and_nan_is_negative() {
+    // FTRC FR1,FPUL
+    let (c, _) = fpu_run(&[0xF13D], 1, |c| c.fr[1] = 3.0e9f32.to_bits());
+    assert_eq!(c.fpul, 0x7FFF_FFFF);
+    let (c, _) = fpu_run(&[0xF13D], 1, |c| c.fr[1] = 0x7FC0_0000);
+    assert_eq!(c.fpul, 0x8000_0000);
+    let (c, _) = fpu_run(&[0xF13D], 1, |c| c.fr[1] = (-2.75f32).to_bits());
+    assert_eq!(c.fpul as i32, -2);
 }

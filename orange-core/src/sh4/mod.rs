@@ -8,8 +8,12 @@
 //! modules and interrupts are M1. An instruction not yet implemented raises the general
 //! illegal-instruction exception and is counted in `unimplemented`, so tests can tell the two apart.
 
+mod fpu;
+pub mod softfloat;
 #[cfg(test)]
 mod tests;
+
+pub use fpu::{FPSCR_DN, FPSCR_FR, FPSCR_PR, FPSCR_RM, FPSCR_SZ};
 
 /// The memory interface the CPU runs against (the machine's bus, or a test RAM).
 pub trait Bus {
@@ -257,8 +261,13 @@ impl Sh4 {
                         }
                         self.r[n] = self.sgr;
                     }
-                    0x5 => self.r[n] = self.fpul,
-                    0x6 => self.r[n] = self.fpscr,
+                    0x5 | 0x6 => {
+                        // STS FPUL/FPSCR,Rn (FPU instructions: SR.FD applies)
+                        if self.fpu_disabled(bus, pc, slot_of) {
+                            return;
+                        }
+                        self.r[n] = if m == 5 { self.fpul } else { self.fpscr };
+                    }
                     0xF => {
                         // STC DBR,Rn
                         if !self.privileged() {
@@ -485,7 +494,7 @@ impl Sh4 {
                 if op == HLE_TRAP {
                     self.hle = Some(pc);
                 } else {
-                    self.unimpl(bus, op, pc, slot_of); // the FPU (M1)
+                    self.exec_fpu(bus, op, pc, slot_of);
                 }
             }
             _ => unreachable!(),
@@ -617,10 +626,21 @@ impl Sh4 {
             0x0A => self.mach = rn,
             0x1A => self.macl = rn,
             0x2A => self.pr = rn,
-            0x5A => self.fpul = rn,
-            0x6A => self.fpscr = rn & 0x003F_FFFF,
+            0x5A | 0x6A => {
+                if self.fpu_disabled(bus, pc, slot_of) {
+                    return;
+                }
+                if lo == 0x5A {
+                    self.fpul = rn;
+                } else {
+                    self.set_fpscr(rn);
+                }
+            }
             // LDS.L @Rm+,...
             0x06 | 0x16 | 0x26 | 0x56 | 0x66 => {
+                if lo >= 0x56 && self.fpu_disabled(bus, pc, slot_of) {
+                    return;
+                }
                 let v = bus.read32(rn);
                 self.r[n] = rn.wrapping_add(4);
                 match lo {
@@ -628,11 +648,14 @@ impl Sh4 {
                     0x16 => self.macl = v,
                     0x26 => self.pr = v,
                     0x56 => self.fpul = v,
-                    _ => self.fpscr = v & 0x003F_FFFF,
+                    _ => self.set_fpscr(v),
                 }
             }
             // STS.L ...,@-Rn
             0x02 | 0x12 | 0x22 | 0x52 | 0x62 => {
+                if lo >= 0x52 && self.fpu_disabled(bus, pc, slot_of) {
+                    return;
+                }
                 let v = match lo {
                     0x02 => self.mach,
                     0x12 => self.macl,
