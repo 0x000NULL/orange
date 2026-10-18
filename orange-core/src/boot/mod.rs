@@ -12,7 +12,8 @@
 //!
 //! **Provisional (CLEAN-ROOM):** the register state at the entry (SR, R15, VBR) is ours, not the
 //! boot ROM's; it gets checked against what the exit titles assume at M2. Unimplemented functions
-//! (FLASHROM's partitions, the GD-ROM command queue, the font glyphs) log and fail; M4 fills them.
+//! (the GD-ROM command codes, the font glyphs) log and fail. The flash is synthesized: our own
+//! partition layout, blank until titles show what they read.
 
 pub mod rom;
 
@@ -121,7 +122,7 @@ pub fn syscall(dc: &mut Dreamcast, pc: u32) {
             }
             f => fail(dc, format!("ROMFONT r1={f}")),
         },
-        STUB_FLASHROM => fail(dc, format!("FLASHROM r7={} (the synthesized flash is M4)", r[7])),
+        STUB_FLASHROM => flashrom(dc, r),
         STUB_GDROM => match (r[6] as i32, r[7]) {
             (-1, 0) => Some(0),               // MISC_INIT
             (-1, 1) => Some(0),               // MISC_SETVECTOR: accepted, superfunctions 1-7 are not dispatched yet
@@ -163,7 +164,86 @@ pub fn syscall(dc: &mut Dreamcast, pc: u32) {
     }
 }
 
+/// The synthesized flash's partitions as (offset, size). The layout is ours (no allowed source gives
+/// the real one; titles take offsets from FLASHROM_INFO): five 16 KB partitions from the start.
+/// Their contents start blank (FFh) until titles show what they expect (every read is logged).
+pub const FLASH_PARTITIONS: [(u32, u32); 5] = [(0x0000, 0x4000), (0x4000, 0x4000), (0x8000, 0x4000), (0xC000, 0x4000), (0x10000, 0x4000)];
+
+/// FLASHROM (Comstedt's "System Calls"): INFO (r7 = 0), READ (1), WRITE (2: only 1s become 0s),
+/// DELETE (3: a partition back to all ones).
+fn flashrom(dc: &mut Dreamcast, r: [u32; 16]) -> Option<u32> {
+    let flash_len = dc.bus.flash.len() as u32;
+    let in_flash = |at: u32, n: u32| at.checked_add(n).is_some_and(|end| end <= flash_len);
+    match r[7] {
+        0 => match FLASH_PARTITIONS.get(r[4] as usize) {
+            Some(&(off, size)) => {
+                dc.bus.write32(r[5], off);
+                dc.bus.write32(r[5].wrapping_add(4), size);
+                Some(0)
+            }
+            None => Some(u32::MAX),
+        },
+        1 if in_flash(r[4], r[6]) => {
+            dc.hle.log.push(format!("FLASHROM read {:05X}+{:X} -> {:08X} (blank)", r[4], r[6], r[5]));
+            for i in 0..r[6] {
+                let b = dc.bus.flash[(r[4] + i) as usize];
+                dc.bus.write8(r[5].wrapping_add(i), b);
+            }
+            Some(r[6])
+        }
+        2 if in_flash(r[4], r[6]) => {
+            for i in 0..r[6] {
+                let b = dc.bus.read8(r[5].wrapping_add(i));
+                dc.bus.flash[(r[4] + i) as usize] &= b;
+            }
+            Some(r[6])
+        }
+        3 => match FLASH_PARTITIONS.iter().find(|p| p.0 == r[4]) {
+            Some(&(off, size)) => {
+                dc.bus.flash[off as usize..(off + size) as usize].fill(0xFF);
+                Some(0)
+            }
+            None => Some(u32::MAX),
+        },
+        f => fail(dc, format!("FLASHROM r7={f} r4={:X} r5={:08X} r6={:X}", r[4], r[5], r[6])),
+    }
+}
+
 fn fail(dc: &mut Dreamcast, why: String) -> Option<u32> {
     dc.hle.log.push(why);
     Some(u32::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn call(dc: &mut Dreamcast, regs: &[(usize, u32)]) -> u32 {
+        for &(i, v) in regs {
+            dc.cpu.r[i] = v;
+        }
+        syscall(dc, STUB_FLASHROM);
+        dc.cpu.r[0]
+    }
+
+    #[test]
+    fn flashrom_info_read_write_delete() {
+        let mut dc = Dreamcast::new();
+        let buf = 0x8C10_0000;
+        // INFO: partition 2's extent, from our layout; partition 5 does not exist
+        assert_eq!(call(&mut dc, &[(7, 0), (4, 2), (5, buf)]), 0);
+        assert_eq!((dc.bus.read32(buf), dc.bus.read32(buf + 4)), FLASH_PARTITIONS[2]);
+        assert_eq!(call(&mut dc, &[(7, 0), (4, 5), (5, buf)]), u32::MAX);
+        // WRITE only clears bits: F0h over a blank byte, then 0Fh over that leaves 00h
+        dc.bus.write8(buf, 0xF0);
+        assert_eq!(call(&mut dc, &[(7, 2), (4, 0x8001), (5, buf), (6, 1)]), 1);
+        dc.bus.write8(buf, 0x0F);
+        call(&mut dc, &[(7, 2), (4, 0x8001), (5, buf), (6, 1)]);
+        // READ it back
+        assert_eq!(call(&mut dc, &[(7, 1), (4, 0x8000), (5, buf), (6, 2)]), 2);
+        assert_eq!((dc.bus.read8(buf), dc.bus.read8(buf + 1)), (0xFF, 0x00));
+        // DELETE the partition: all ones again
+        assert_eq!(call(&mut dc, &[(7, 3), (4, 0x8000)]), 0);
+        assert_eq!(dc.bus.flash[0x8001], 0xFF);
+    }
 }
