@@ -50,6 +50,10 @@ pub struct Machine {
     /// `watch_hit` as (address, written value or None for a read).
     pub watch: Option<(u32, u32)>,
     pub watch_hit: Option<(u32, Option<u32>)>,
+    /// Writes into RAM inside `watch` as (PC, address, value), the first 256 (diagnostics).
+    pub watch_writes: Vec<(u32, u32, u32)>,
+    /// The instruction being run, kept up to date only while `watch` is set.
+    pub watch_pc: u32,
 }
 
 /// One address's accesses in `Machine::access_log`.
@@ -94,6 +98,8 @@ impl Machine {
             access_log: None,
             watch: None,
             watch_hit: None,
+            watch_writes: Vec::new(),
+            watch_pc: 0,
         }
     }
 
@@ -274,7 +280,15 @@ macro_rules! access {
         fn $write(&mut self, addr: u32, v: $t) {
             let put = |m: &mut [u8], o: usize| m[o..o + $n].copy_from_slice(&v.to_le_bytes());
             match Self::decode(addr) {
-                Target::Ram(o) => put(&mut self.ram, o),
+                Target::Ram(o) => {
+                    put(&mut self.ram, o);
+                    if let Some((lo, hi)) = self.watch {
+                        let p = 0x0C00_0000 | o as u32;
+                        if (lo..=hi).contains(&p) && self.watch_writes.len() < 256 {
+                            self.watch_writes.push((self.watch_pc, p, v as u32));
+                        }
+                    }
+                }
                 Target::Vram(o) => put(&mut self.vram, o),
                 Target::Rom(_) => self.rom_writes += 1,
                 // Flash writes go through the FLASHROM syscall (M4 models the chip's commands).

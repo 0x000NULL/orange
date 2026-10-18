@@ -82,6 +82,12 @@ pub fn boot_disc(dc: &mut Dreamcast, disc: &mut Disc) -> io::Result<()> {
 /// Writes our ROM image, the syscall stubs and their vectors.
 pub fn install(dc: &mut Dreamcast) {
     dc.bus.rom.copy_from_slice(&rom::image());
+    synthesize_flash(&mut dc.bus.flash);
+    // The boot leaves the factory block in place: Crazy Taxi reads 8C000070h without calling
+    // SYSINFO_INIT (observed).
+    for i in 0..FACTORY_SYSINFO.len() as u32 {
+        dc.bus.write8(SYSINFO_AREA + i, FACTORY_SYSINFO[i as usize]);
+    }
     let stub = [HLE_TRAP, 0x000B, 0x0009, 0x0009]; // trap; RTS; NOP; (pad)
     for at in [STUB_SYSINFO, STUB_ROMFONT, STUB_FLASHROM, STUB_GDROM, STUB_E0] {
         for (i, w) in stub.iter().enumerate() {
@@ -105,7 +111,14 @@ pub fn syscall(dc: &mut Dreamcast, pc: u32) {
     let r = dc.cpu.r;
     let ret: Option<u32> = match pc {
         STUB_SYSINFO => match r[7] {
-            0 => Some(0),
+            0 => {
+                // SYSINFO_INIT: the factory block from the flash to 8C000068h-8C00007Fh (Comstedt)
+                for i in 0..FACTORY_SYSINFO.len() as u32 {
+                    let b = dc.bus.flash[(FACTORY_SYSINFO_AT + i) as usize];
+                    dc.bus.write8(SYSINFO_AREA + i, b);
+                }
+                Some(0)
+            }
             3 => Some(SYSINFO_ID),
             f => fail(dc, format!("SYSINFO r7={f}")),
         },
@@ -167,6 +180,28 @@ pub fn syscall(dc: &mut Dreamcast, pc: u32) {
 /// The synthesized flash's partitions as (offset, size). The layout is ours (no allowed source gives
 /// the real one; titles take offsets from FLASHROM_INFO): five 16 KB partitions from the start.
 /// Their contents start blank (FFh) until titles show what they expect (every read is logged).
+/// Where SYSINFO_INIT copies the flash's factory block to (Comstedt: 8C000068h-8C00007Fh).
+pub const SYSINFO_AREA: u32 = 0x8C00_0068;
+/// Where that block sits in our synthesized flash. **Ours, inferred:** Soulcalibur reads 2 bytes of
+/// flash at 1A05Eh directly and Crazy Taxi reads the word at 8C000070h (the block's offset 8), so
+/// the block is placed to make them the same field. Not from any dump (CLEAN-ROOM).
+pub const FACTORY_SYSINFO_AT: u32 = 0x1A056;
+/// The factory block's contents: FFh except the field at offset 8, "00" (3030h). **Candidate value,
+/// determined by testing:** a title compares the word at 8C000070h with 3030h and, if different,
+/// drives a hardware block at A30100C0h that a retail console does not answer. Not from any dump.
+pub const FACTORY_SYSINFO: [u8; 24] = {
+    let mut b = [0xFF; 24];
+    b[8] = b'0';
+    b[9] = b'0';
+    b
+};
+
+/// Writes the factory block into a blank synthesized flash.
+pub fn synthesize_flash(flash: &mut [u8]) {
+    let at = FACTORY_SYSINFO_AT as usize;
+    flash[at..at + FACTORY_SYSINFO.len()].copy_from_slice(&FACTORY_SYSINFO);
+}
+
 pub const FLASH_PARTITIONS: [(u32, u32); 5] = [(0x0000, 0x4000), (0x4000, 0x4000), (0x8000, 0x4000), (0xC000, 0x4000), (0x10000, 0x4000)];
 
 /// FLASHROM (Comstedt's "System Calls"): INFO (r7 = 0), READ (1), WRITE (2: only 1s become 0s),
@@ -184,7 +219,7 @@ fn flashrom(dc: &mut Dreamcast, r: [u32; 16]) -> Option<u32> {
             None => Some(u32::MAX),
         },
         1 if in_flash(r[4], r[6]) => {
-            dc.hle.log.push(format!("FLASHROM read {:05X}+{:X} -> {:08X} (blank)", r[4], r[6], r[5]));
+            dc.hle.log.push(format!("FLASHROM read {:05X}+{:X} -> {:08X}", r[4], r[6], r[5]));
             for i in 0..r[6] {
                 let b = dc.bus.flash[(r[4] + i) as usize];
                 dc.bus.write8(r[5].wrapping_add(i), b);

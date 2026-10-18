@@ -80,6 +80,9 @@ pub struct Sh4 {
     pub last_unimplemented: Option<(u32, u16)>,
     /// SLEEP executed and no interrupt has woken the CPU since.
     pub sleeping: bool,
+    /// The first `EXC_LOG_LEN` exceptions and interrupts taken as (EXPEVT/INTEVT code, SPC)
+    /// (diagnostics).
+    pub exc_log: Vec<(u32, u32)>,
     /// The cache controller, the MMU, the store queues and the OC RAM.
     pub ccn: Ccn,
     next_pc: u32,
@@ -87,6 +90,8 @@ pub struct Sh4 {
     pub(crate) cur_pc: u32,
     slot_branch: Option<u32>,
 }
+
+pub const EXC_LOG_LEN: usize = 32;
 
 /// The FPSCR value after a power-on reset (manual 6.4: H'0004 0001).
 pub const FPSCR_RESET: u32 = 0x0004_0001;
@@ -143,6 +148,9 @@ impl Sh4 {
     /// goes to the reset vector instead (manual 3.6.1).
     fn exception_to<B: Bus>(&mut self, _bus: &mut B, code: u32, spc: u32, offset: u32) {
         self.ccn.expevt = code;
+        if self.exc_log.len() < EXC_LOG_LEN {
+            self.exc_log.push((code, spc));
+        }
         if code == 0x140 {
             self.next_pc = 0xA000_0000;
             return;
@@ -159,6 +167,9 @@ impl Sh4 {
     /// has checked SR.BL and the level against SR.IMASK.
     pub fn interrupt(&mut self, code: u32) {
         self.ccn.intevt = code;
+        if self.exc_log.len() < EXC_LOG_LEN {
+            self.exc_log.push((code, self.pc));
+        }
         self.spc = self.pc;
         self.ssr = self.sr;
         self.sgr = self.r[15];

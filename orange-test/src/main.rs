@@ -14,7 +14,9 @@ fn main() -> ExitCode {
     let mut bench = false;
     let mut regs = false;
     let mut pcs = false;
+    let mut pcs_full = false;
     let mut watch: Option<(u32, u32)> = None;
+    let mut peeks: Vec<u32> = Vec::new();
     let mut shot: Option<PathBuf> = None;
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -31,6 +33,14 @@ fn main() -> ExitCode {
             "--bench" => bench = true,
             "--regs" => regs = true,
             "--pcs" => pcs = true,
+            "--pcs-full" => {
+                pcs = true;
+                pcs_full = true;
+            }
+            "--peek" => match args.next().and_then(|v| u32::from_str_radix(&v, 16).ok()) {
+                Some(a) => peeks.push(a),
+                None => return usage("--peek needs a hex address"),
+            },
             "--watch" => match args.next().and_then(|v| parse_range(&v)) {
                 Some(r) => {
                     watch = Some(r);
@@ -67,6 +77,9 @@ fn main() -> ExitCode {
     if regs {
         dc.bus.access_log = Some(Default::default());
     }
+    for &a in &peeks {
+        eprintln!("peek {a:08X} at boot: {:08X}", dc.bus.peek32(a));
+    }
     let t0 = std::time::Instant::now();
     let c0 = dc.cpu.cycles;
     for _ in 0..frames {
@@ -95,6 +108,8 @@ fn main() -> ExitCode {
             eprintln!("hle: {l}");
         }
         eprintln!("mailbox: {:?}", dc.mailbox());
+        let ex: Vec<String> = dc.cpu.exc_log.iter().map(|(c, spc)| format!("{c:03X}@{spc:08X}")).collect();
+        eprintln!("exceptions (first {}): {}", ex.len(), ex.join(" "));
         let o = &dc.bus.onchip;
         eprintln!(
             "sr {:08X} vbr {:08X} sleeping {} ipr {:04X?} tstr {} tcr {:?} pending {:?}",
@@ -114,16 +129,22 @@ fn main() -> ExitCode {
             eprintln!("reg {a:08X} r {} w {} first {} last {}", e.reads, e.writes, v(e.first_write), v(e.last_write));
         }
     }
+    for &a in &peeks {
+        eprintln!("peek {a:08X} at the end: {:08X}", dc.bus.peek32(a));
+    }
+    for (pc, a, v) in &dc.bus.watch_writes {
+        eprintln!("watch write {a:08X} = {v:08X} by {pc:08X}");
+    }
     if let Some(r) = &dc.pc_ring {
         eprintln!("pcs (frozen at {:08X?}, watch hit {:08X?}):", r.frozen_at, dc.bus.watch_hit);
         let n = r.ring.len();
-        for (i, (pc, pr, regs)) in r.ring.iter().enumerate() {
+        for (i, (pc, op, pr, regs)) in r.ring.iter().enumerate() {
             // the registers in full for the last 8 instructions, R0 before that
-            if i + 8 >= n {
+            if pcs_full || i + 8 >= n {
                 let rs: Vec<String> = regs.iter().map(|v| format!("{v:08X}")).collect();
-                eprintln!("pc {pc:08X} pr {pr:08X} r {}", rs.join(" "));
+                eprintln!("pc {pc:08X} op {op:04X} pr {pr:08X} r {}", rs.join(" "));
             } else {
-                eprintln!("pc {pc:08X} pr {pr:08X} r0 {:08X}", regs[0]);
+                eprintln!("pc {pc:08X} op {op:04X} pr {pr:08X} r0 {:08X}", regs[0]);
             }
         }
     }
