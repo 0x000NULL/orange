@@ -1,0 +1,15 @@
+[package]
+name = "orange-frontend"
+description = "Orange, the Dreamcast emulator: the desktop app (the window arrives at M4)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "orange"
+path = "src/main.rs"
+
+[dependencies]
+orange-core = { path = "../orange-core" }

@@ -1,0 +1,11 @@
+[package]
+name = "orange-gpu"
+description = "Orange's wgpu renderer for the PowerVR2 (M3)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+orange-core = { path = "../orange-core" }

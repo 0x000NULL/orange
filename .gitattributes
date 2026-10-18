@@ -1,0 +1,12 @@
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.bin binary
+*.raw binary
+*.chd binary
+*.elf binary
+*.png binary
+*.ico binary
+*.pdf binary
+*.ttf binary
+*.otf binary
+*.profdata binary

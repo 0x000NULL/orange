@@ -1,0 +1,19 @@
+[package]
+name = "orange-test"
+description = "Orange's test harness: library, the `orange-test` CLI and `orange-mkdisc`"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+orange-core = { path = "../orange-core" }
+
+[[bin]]
+name = "orange-test"
+path = "src/main.rs"
+
+[[bin]]
+name = "orange-mkdisc"
+path = "src/bin/mkdisc.rs"

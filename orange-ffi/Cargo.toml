@@ -1,0 +1,14 @@
+[package]
+name = "orange-ffi"
+description = "Orange for the Fruit Basket iOS and Android apps (CORE-ABI, M7)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+orange-core = { path = "../orange-core" }
