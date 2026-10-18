@@ -89,7 +89,7 @@ impl Dreamcast {
                     r.ring.pop_front();
                 }
                 r.ring.push_back((self.cpu.cur_pc, self.cpu.pr, self.cpu.r[0]));
-                if self.cpu.pc & 0x1FFF_FFFF < 0x0020_0000 {
+                if self.cpu.pc & 0x1FFF_FFFF < 0x0020_0000 || self.bus.watch_hit.is_some() {
                     r.frozen_at = Some(self.cpu.pc);
                 }
             }

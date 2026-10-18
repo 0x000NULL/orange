@@ -14,6 +14,7 @@ fn main() -> ExitCode {
     let mut bench = false;
     let mut regs = false;
     let mut pcs = false;
+    let mut watch: Option<(u32, u32)> = None;
     let mut shot: Option<PathBuf> = None;
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -30,6 +31,13 @@ fn main() -> ExitCode {
             "--bench" => bench = true,
             "--regs" => regs = true,
             "--pcs" => pcs = true,
+            "--watch" => match args.next().and_then(|v| parse_range(&v)) {
+                Some(r) => {
+                    watch = Some(r);
+                    pcs = true;
+                }
+                None => return usage("--watch needs LO-HI (hex physical addresses)"),
+            },
             "--shot" => match args.next() {
                 Some(p) => shot = Some(PathBuf::from(p)),
                 None => return usage("--shot needs a path"),
@@ -51,6 +59,10 @@ fn main() -> ExitCode {
     }
     if pcs {
         dc.pc_ring = Some(Default::default());
+    }
+    if watch.is_some() {
+        dc.bus.watch = watch;
+        dc.bus.access_log.get_or_insert_with(Default::default);
     }
     if regs {
         dc.bus.access_log = Some(Default::default());
@@ -92,7 +104,7 @@ fn main() -> ExitCode {
         }
     }
     if let Some(r) = &dc.pc_ring {
-        eprintln!("pcs (frozen at {:08X?}):", r.frozen_at);
+        eprintln!("pcs (frozen at {:08X?}, watch hit {:08X?}):", r.frozen_at, dc.bus.watch_hit);
         for (pc, pr, r0) in &r.ring {
             eprintln!("pc {pc:08X} pr {pr:08X} r0 {r0:08X}");
         }
@@ -131,4 +143,9 @@ fn save_png(path: &std::path::Path, f: &orange_core::pvr::Frame) -> Result<(), B
     enc.set_depth(png::BitDepth::Eight);
     enc.write_header()?.write_image_data(&f.rgba)?;
     Ok(())
+}
+
+fn parse_range(v: &str) -> Option<(u32, u32)> {
+    let (lo, hi) = v.split_once('-')?;
+    Some((u32::from_str_radix(lo, 16).ok()?, u32::from_str_radix(hi, 16).ok()?))
 }

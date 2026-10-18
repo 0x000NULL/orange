@@ -46,6 +46,10 @@ pub struct Machine {
     /// When set, every access that went to `regs`, by address (area 4, the tile accelerator's
     /// input, by 16 MB block): what a title touches, for "observed from <title>" notes.
     pub access_log: Option<BTreeMap<u32, RegAccess>>,
+    /// A physical range to watch (diagnostics): the first unmodelled access in it is kept in
+    /// `watch_hit` as (address, written value or None for a read).
+    pub watch: Option<(u32, u32)>,
+    pub watch_hit: Option<(u32, Option<u32>)>,
 }
 
 /// One address's accesses in `Machine::access_log`.
@@ -88,10 +92,18 @@ impl Machine {
             unmodelled: 0,
             rom_writes: 0,
             access_log: None,
+            watch: None,
+            watch_hit: None,
         }
     }
 
     fn log_access(&mut self, a: u32, write: Option<u32>) {
+        if let Some((lo, hi)) = self.watch
+            && (lo..=hi).contains(&a)
+            && self.watch_hit.is_none()
+        {
+            self.watch_hit = Some((a, write));
+        }
         let Some(log) = self.access_log.as_mut() else { return };
         let key = if a >> 26 == 4 { a & 0xFF00_0000 } else { a };
         let e = log.entry(key).or_default();
