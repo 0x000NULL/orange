@@ -140,6 +140,11 @@ impl Machine {
             SCFSR2 => SCFSR2_READY as u32,
             SCSCR2 => (self.onchip.scif_tie as u32) << 7 | self.onchip.read(a) & !0x80,
             0xFF80_0000..=0xFFFF_FFFF => self.onchip.read(a),
+            pvr::SPG_STATUS => {
+                self.log_access(a, None);
+                let into = self.onchip.now % crate::CYCLES_PER_FIELD;
+                self.pvr.scanline(into, crate::CYCLES_PER_FIELD)
+            }
             0x005F_8000..=0x005F_9FFF => {
                 self.log_access(a, None);
                 self.pvr.reg(a & !3)

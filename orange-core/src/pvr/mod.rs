@@ -19,6 +19,11 @@ pub const FB_R_SOF1: u32 = 0x005F_8050;
 pub const FB_R_SOF2: u32 = 0x005F_8054;
 pub const FB_R_SIZE: u32 = 0x005F_805C;
 pub const VO_CONTROL: u32 = 0x005F_80D0;
+/// The full video size (pvr.html: vertical bits 25-16, horizontal bits 9-0).
+pub const VO_FULL_SIZE: u32 = 0x005F_80D8;
+/// A status register titles poll (determined by testing, 2026-10-18: a loop reading A05F810Ch
+/// with 1FFh nearby). **Hypothesis under test:** the current scanline in the low bits.
+pub const SPG_STATUS: u32 = 0x005F_810C;
 
 /// Bank 2 starts 4 MB into video RAM's 32-bit view.
 const BANK: usize = 4 << 20;
@@ -56,6 +61,16 @@ impl Pvr {
     }
     pub fn set_reg(&mut self, a: u32, v: u32) {
         self.regs[((a - REG_BASE) / 4) as usize] = v;
+    }
+
+    /// The scanline the display is on, `into_field` CPU cycles into a field of `field_cycles`, from
+    /// VO_FULL_SIZE's line count (one field = one pass over its lines; 525 before it is set).
+    pub fn scanline(&self, into_field: u64, field_cycles: u64) -> u32 {
+        let lines = match (self.reg(VO_FULL_SIZE) >> 16) & 0x3FF {
+            0 => 525,
+            v => v as u64 + 1,
+        };
+        (into_field * lines / field_cycles) as u32
     }
 
     /// The picture the display shows now, at the frame buffer's own size (no border, no scan

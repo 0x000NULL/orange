@@ -28,11 +28,12 @@ pub struct Dreamcast {
     pub pc_ring: Option<PcRing>,
 }
 
-/// The last `PcRing::LEN` instructions run as (PC, PR, R0), frozen at the first jump into the boot
-/// ROM area (physical 0-1FFFFFh), where no program should go once booted.
+/// The last `PcRing::LEN` instructions run as (PC, PR, R0-R15 after it), frozen at the first jump into the boot
+/// ROM area (physical 0-1FFFFFh), where no program should go once booted, at a branch to itself
+/// (the same instruction and registers twice running), or at a watched access.
 #[derive(Clone, Debug, Default)]
 pub struct PcRing {
-    pub ring: std::collections::VecDeque<(u32, u32, u32)>,
+    pub ring: std::collections::VecDeque<(u32, u32, [u32; 16])>,
     /// The PC that froze the ring.
     pub frozen_at: Option<u32>,
 }
@@ -85,10 +86,16 @@ impl Dreamcast {
             if let Some(r) = self.pc_ring.as_mut()
                 && r.frozen_at.is_none()
             {
-                if r.ring.len() == PcRing::LEN {
-                    r.ring.pop_front();
+                let entry = (self.cpu.cur_pc, self.cpu.pr, self.cpu.r);
+                if r.ring.back() == Some(&entry) {
+                    // the same instruction with the same registers again: a branch to itself (a halt)
+                    r.frozen_at = Some(self.cpu.cur_pc);
+                } else {
+                    if r.ring.len() == PcRing::LEN {
+                        r.ring.pop_front();
+                    }
+                    r.ring.push_back(entry);
                 }
-                r.ring.push_back((self.cpu.cur_pc, self.cpu.pr, self.cpu.r[0]));
                 if self.cpu.pc & 0x1FFF_FFFF < 0x0020_0000 || self.bus.watch_hit.is_some() {
                     r.frozen_at = Some(self.cpu.pc);
                 }

@@ -95,6 +95,17 @@ fn main() -> ExitCode {
             eprintln!("hle: {l}");
         }
         eprintln!("mailbox: {:?}", dc.mailbox());
+        let o = &dc.bus.onchip;
+        eprintln!(
+            "sr {:08X} vbr {:08X} sleeping {} ipr {:04X?} tstr {} tcr {:?} pending {:?}",
+            dc.cpu.sr,
+            dc.cpu.vbr,
+            dc.cpu.sleeping,
+            o.intc.ipr,
+            o.tmu.tstr,
+            o.tmu.ch.iter().map(|c| c.tcr).collect::<Vec<_>>(),
+            o.pending
+        );
     }
     if let Some(log) = &dc.bus.access_log {
         // Unmodelled registers the program touched: address, reads, writes, first and last value.
@@ -105,8 +116,15 @@ fn main() -> ExitCode {
     }
     if let Some(r) = &dc.pc_ring {
         eprintln!("pcs (frozen at {:08X?}, watch hit {:08X?}):", r.frozen_at, dc.bus.watch_hit);
-        for (pc, pr, r0) in &r.ring {
-            eprintln!("pc {pc:08X} pr {pr:08X} r0 {r0:08X}");
+        let n = r.ring.len();
+        for (i, (pc, pr, regs)) in r.ring.iter().enumerate() {
+            // the registers in full for the last 8 instructions, R0 before that
+            if i + 8 >= n {
+                let rs: Vec<String> = regs.iter().map(|v| format!("{v:08X}")).collect();
+                eprintln!("pc {pc:08X} pr {pr:08X} r {}", rs.join(" "));
+            } else {
+                eprintln!("pc {pc:08X} pr {pr:08X} r0 {:08X}", regs[0]);
+            }
         }
     }
     if let Some(path) = &shot {
