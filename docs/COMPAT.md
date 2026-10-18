@@ -1,7 +1,8 @@
 # Compatibility
 
-Every test program and title, with its result. Titles arrive once they have been added to RomM
-`dc` (empty on 2026-10-18); M2 needs them.
+Every test program and title, with its result. The discs are in `ORANGE_ROMS`
+(all CHD, sha1s in its MANIFEST) since 2026-10-18. SA2 replaces
+SA1 (2026-10-18; SA1 not in RomM).
 
 ## Our programs (`tests/roms`)
 
@@ -15,9 +16,11 @@ Every test program and title, with its result. Titles arrive once they have been
 
 | Title | Images | Result |
 |---|---|---|
-| Sonic Adventure | | not on RomM yet |
-| Marvel vs. Capcom 2 | | not on RomM yet |
-| Crazy Taxi | | not on RomM yet |
-| Sega Rally 2 | | not on RomM yet |
-| Resident Evil Code: Veronica | | not on RomM yet |
-| Soulcalibur | | not on RomM yet |
+| Sonic Adventure 2 (USA) | `.chd` (RomM 30015) | not run yet |
+| Marvel vs. Capcom 2 (USA) | `.chd` (RomM 29934) | not run yet |
+| Crazy Taxi (USA) | `.chd` (RomM 29854) | not run yet |
+| Sega Rally 2 (USA) | `.chd` (RomM 30002) | not run yet |
+| Resident Evil - Code: Veronica (USA) | 2 x `.chd` + `.m3u` (RomM 29988) | not run yet |
+| Soulcalibur (USA) | `.chd` (RomM 30018) | not run yet |
+| *spare* Power Stone 2 (USA) | `.chd` (RomM 29972) | not run yet |
+| *spare* Shenmue (USA) disc 1 | `.chd` (RomM 30007) | not run yet |
