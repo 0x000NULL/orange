@@ -16,9 +16,10 @@
 //!   always set). Renesas say the model is "simplified, and differs from the hardware" in low bits:
 //!   CLEAN-ROOM records that the silicon's exact bits are unknown.
 //!
-//! FSCA and FSRRA are not in this manual (they first appear in SH-4A manuals); whether the
-//! Dreamcast's SH7091 has them is to be observed from titles (M2). Until then they raise the
-//! illegal-instruction exception and count as unimplemented.
+//! FSCA and FSRRA are not in this manual. They follow Renesas's SH-4A software manual
+//! (REJ09B0003-0150Z, Rev. 1.50, 2004-10, sections 10.3.19 and 10.3.22; allowed
+//! for these two only, 2026-10-18): encodings, operation, special cases and the 2^-21 error bound.
+//! Where the SH7091 differs from the SH-4A is provisional until a title shows it.
 
 use super::softfloat::{self as sf, Env, Flags, Fmt, Round};
 use super::{Bus, SR_FD, Sh4};
@@ -559,9 +560,50 @@ impl Sh4 {
                     }
                     self.ftrv(bus, (n >> 2) * 4, pc, slot_of);
                 }
-                _ => self.unimpl(bus, op, pc, slot_of), // FSCA (see the module notes)
+                _ if op & 0x0100 == 0 => {
+                    // FSCA FPUL,DRn (1111nnn011111101; PR = 1 reserved)
+                    if pr {
+                        return self.unimpl(bus, op, pc, slot_of);
+                    }
+                    self.fpscr &= !CAUSE;
+                    self.raise(I);
+                    if self.enabled(I) {
+                        return self.fpu_trap(bus, pc, slot_of);
+                    }
+                    let (s, c) = fsca(self.fpul);
+                    self.fr[n & !1] = s;
+                    self.fr[(n & !1) + 1] = c;
+                }
+                _ => self.unimpl(bus, op, pc, slot_of),
             },
-            _ => self.unimpl(bus, op, pc, slot_of), // FSRRA (see the module notes)
+            0x7 => {
+                // FSRRA FRn (PR = 1 reserved)
+                if pr {
+                    return self.unimpl(bus, op, pc, slot_of);
+                }
+                self.fpscr &= !CAUSE;
+                let x = self.fr[n];
+                let neg = x >> 31 != 0;
+                let out = match kind32(x, self.dn()) {
+                    Kind::Norm if !neg => {
+                        self.raise(I);
+                        if self.enabled(I) { None } else { Some(fsrra(x) as u64) }
+                    }
+                    Kind::Denorm if !neg => {
+                        self.fpscr |= CAUSE_E;
+                        None
+                    }
+                    Kind::Zero => {
+                        self.raise(Z);
+                        if self.enabled(Z) { None } else { Some((x & 0x8000_0000 | 0x7F80_0000) as u64) }
+                    }
+                    Kind::Inf if !neg => Some(0),
+                    Kind::QNan => Some(QNAN32 as u64),
+                    _ => self.invalid(false), // a negative normal, denormal or infinity; an sNaN
+                };
+                self.write_or_trap(bus, out, n, false, pc, slot_of);
+            }
+            _ => self.unimpl(bus, op, pc, slot_of),
         }
     }
 
@@ -720,6 +762,20 @@ impl Sh4 {
         }
         self.fr[vn..vn + 4].copy_from_slice(&out);
     }
+}
+
+/// FSCA's results (SH-4A software manual 10.3.19): the angle is FPUL's low 16 bits as a fraction of a
+/// turn; sin and cos as singles. The manual bounds the hardware's error at 2^-21 and does not give
+/// its bits: ours are the correctly rounded values (provisional, CLEAN-ROOM).
+fn fsca(fpul: u32) -> (u32, u32) {
+    let angle = (fpul & 0xFFFF) as f64 * std::f64::consts::TAU / 65536.0;
+    ((angle.sin() as f32).to_bits(), (angle.cos() as f32).to_bits())
+}
+
+/// FSRRA's result for a positive normal (10.3.22): 1/sqrt(x) as a single; the same provisional note
+/// as `fsca`.
+fn fsrra(x: u32) -> u32 {
+    ((1.0 / (f32::from_bits(x) as f64).sqrt()) as f32).to_bits()
 }
 
 #[cfg(test)]

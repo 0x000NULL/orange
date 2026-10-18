@@ -225,7 +225,7 @@ fn mac_l_without_s_is_64_bit() {
 
 #[test]
 fn unimplemented_fpu_op_is_counted() {
-    let (c, _) = run(&[0xF17D], 1, |c| c.vbr = 0x8C00_3000); // FSRRA (not in the SH-4 manual)
+    let (c, _) = run(&[0xF7FD], 1, |c| c.vbr = 0x8C00_3000); // FxFD with 0111: no instruction
     assert_eq!(c.unimplemented, 1);
     assert_eq!(c.ccn.expevt, 0x180);
 }
@@ -567,4 +567,46 @@ fn fast_paths_match_the_model() {
         fpu::MODEL_ONLY.with(|m| m.set(false));
         assert_eq!(outs[0], outs[1], "case {case}: op {op:04X} fr {fr:08X?} xf {xf:08X?} fpscr {fpscr:08X}");
     }
+}
+
+/// Runs one FPU instruction with the given FPSCR, FR registers and FPUL; returns the CPU.
+fn fpu_op(op: u16, fpscr: u32, setup: impl FnOnce(&mut Sh4)) -> Sh4 {
+    let mut ram = Ram::new(&[]);
+    let mut c = cpu();
+    c.fpscr = fpscr;
+    setup(&mut c);
+    c.next_pc = c.pc.wrapping_add(2);
+    let pc = c.pc;
+    let _ = c.exec(&mut ram, op, pc, None);
+    c
+}
+
+#[test]
+fn fsca_takes_a_fraction_of_a_turn() {
+    // SH-4A software manual 10.3.19: FPUL's low 16 bits are the angle; I is always raised.
+    let c = fpu_op(0xF2FD, 0, |c| c.fpul = 0x0001_0000); // a whole turn: the low bits are 0
+    assert_eq!((c.fr[2], c.fr[3]), (0, 0x3F80_0000));
+    assert_eq!(c.fpscr & 0x1004, 0x1004, "I cause and flag");
+    let c = fpu_op(0xF2FD, 0, |c| c.fpul = 0x8000); // half a turn
+    assert_eq!(f32::from_bits(c.fr[3]), -1.0);
+    assert!(f32::from_bits(c.fr[2]).abs() < 1e-6);
+    // the I enable traps and leaves the registers alone
+    let c = fpu_op(0xF2FD, 1 << 7, |c| c.fr[2] = 0x1234);
+    assert_eq!((c.fr[2], c.ccn.expevt), (0x1234, 0x120));
+}
+
+#[test]
+fn fsrra_follows_the_special_cases() {
+    // 10.3.22's table: +norm 1/sqrt with I; +0/-0 divide by zero; +inf +0; -norm, -inf, sNaN invalid
+    let c = fpu_op(0xF37D, 0, |c| c.fr[3] = 4.0f32.to_bits());
+    assert_eq!((f32::from_bits(c.fr[3]), c.fpscr & 0x1000), (0.5, 0x1000));
+    let c = fpu_op(0xF37D, 0, |c| c.fr[3] = 0x8000_0000);
+    assert_eq!((c.fr[3], c.fpscr & (1 << 15)), (0xFF80_0000, 1 << 15));
+    let c = fpu_op(0xF37D, 0, |c| c.fr[3] = 0x7F80_0000);
+    assert_eq!(c.fr[3], 0);
+    let c = fpu_op(0xF37D, 0, |c| c.fr[3] = (-1.0f32).to_bits());
+    assert_eq!((c.fr[3], c.fpscr & (1 << 16)), (0x7FBF_FFFF, 1 << 16));
+    // a positive denormal with DN = 0 is an FPU error: E, a trap
+    let c = fpu_op(0xF37D, 0, |c| c.fr[3] = 1);
+    assert_eq!((c.fr[3], c.ccn.expevt), (1, 0x120));
 }
