@@ -1,4 +1,4 @@
-//! `orange-test <disc> [--frames N] [--tty] [--expect TEXT] [--trace] [--bench]`: boot a disc headless and
+//! `orange-test <disc> [--frames N] [--tty] [--expect TEXT] [--trace] [--bench] [--regs] [--shot PNG]`: boot a disc headless and
 //! check it. Exit 0 = pass, 1 = a check failed, 2 = an error.
 
 use std::path::PathBuf;
@@ -12,6 +12,8 @@ fn main() -> ExitCode {
     let mut expect: Vec<String> = Vec::new();
     let mut trace = false;
     let mut bench = false;
+    let mut regs = false;
+    let mut shot: Option<PathBuf> = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => match args.next().and_then(|v| v.parse().ok()) {
@@ -25,6 +27,11 @@ fn main() -> ExitCode {
             },
             "--trace" => trace = true,
             "--bench" => bench = true,
+            "--regs" => regs = true,
+            "--shot" => match args.next() {
+                Some(p) => shot = Some(PathBuf::from(p)),
+                None => return usage("--shot needs a path"),
+            },
             s if s.starts_with("--") => return usage(&format!("unknown flag {s}")),
             s => disc = Some(PathBuf::from(s)),
         }
@@ -39,6 +46,9 @@ fn main() -> ExitCode {
     };
     if trace && let Some(m) = &dc.hle.meta {
         eprintln!("IP.BIN: {:?} boot file {:?} areas {:?}", m.title, m.boot_file, m.areas);
+    }
+    if regs {
+        dc.bus.access_log = Some(Default::default());
     }
     let t0 = std::time::Instant::now();
     let c0 = dc.cpu.cycles;
@@ -69,6 +79,23 @@ fn main() -> ExitCode {
         }
         eprintln!("mailbox: {:?}", dc.mailbox());
     }
+    if let Some(log) = &dc.bus.access_log {
+        // Unmodelled registers the program touched: address, reads, writes, first and last value.
+        for (a, e) in log {
+            let v = |x: Option<u32>| x.map_or("-".to_string(), |v| format!("{v:08X}"));
+            eprintln!("reg {a:08X} r {} w {} first {} last {}", e.reads, e.writes, v(e.first_write), v(e.last_write));
+        }
+    }
+    if let Some(path) = &shot {
+        let f = dc.bus.pvr.scan_out(&dc.bus.vram);
+        if let Err(e) = save_png(path, &f) {
+            eprintln!("orange-test: {}: {e}", path.display());
+            return ExitCode::from(2);
+        }
+        if trace {
+            eprintln!("shot {}x{} -> {}", f.width, f.height, path.display());
+        }
+    }
     let missing: Vec<&String> = expect.iter().filter(|e| !text.contains(e.as_str())).collect();
     if missing.is_empty() {
         ExitCode::SUCCESS
@@ -81,6 +108,16 @@ fn main() -> ExitCode {
 }
 
 fn usage(why: &str) -> ExitCode {
-    eprintln!("orange-test: {why}\nusage: orange-test <disc> [--frames N] [--tty] [--expect TEXT] [--trace] [--bench]");
+    eprintln!(
+        "orange-test: {why}\nusage: orange-test <disc> [--frames N] [--tty] [--expect TEXT] [--trace] [--bench] [--regs] [--shot PNG]"
+    );
     ExitCode::from(2)
+}
+
+fn save_png(path: &std::path::Path, f: &orange_core::pvr::Frame) -> Result<(), Box<dyn std::error::Error>> {
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path)?), f.width as u32, f.height as u32);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header()?.write_image_data(&f.rgba)?;
+    Ok(())
 }

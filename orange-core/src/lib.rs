@@ -4,6 +4,7 @@ pub mod boot;
 pub mod bus;
 pub mod disc;
 pub mod onchip;
+pub mod pvr;
 pub mod sh4;
 
 use std::io;

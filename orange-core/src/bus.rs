@@ -10,8 +10,9 @@
 //! for the on-chip modules (`onchip`). The CCN registers stay in the CPU.
 
 use crate::onchip::OnChip;
+use crate::pvr::{self, Pvr};
 use crate::sh4::Bus;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub const RAM_SIZE: usize = 16 << 20;
 pub const ROM_SIZE: usize = 2 << 20;
@@ -34,12 +35,26 @@ pub struct Machine {
     pub serial: Vec<u8>,
     /// TMU, INTC, RTC, DMAC and the other P4 modules.
     pub onchip: OnChip,
+    /// The PowerVR2's registers (A05F8000h-A05F9FFFh) and scan-out.
+    pub pvr: Pvr,
     /// Registers and areas not modelled yet, by address (all access sizes share one map).
     regs: HashMap<u32, u32>,
     /// Accesses that went to `regs`.
     pub unmodelled: u64,
     /// Writes into the boot ROM (ignored).
     pub rom_writes: u64,
+    /// When set, every access that went to `regs`, by address (area 4, the tile accelerator's
+    /// input, by 16 MB block): what a title touches, for "observed from <title>" notes.
+    pub access_log: Option<BTreeMap<u32, RegAccess>>,
+}
+
+/// One address's accesses in `Machine::access_log`.
+#[derive(Clone, Debug, Default)]
+pub struct RegAccess {
+    pub reads: u64,
+    pub writes: u64,
+    pub first_write: Option<u32>,
+    pub last_write: Option<u32>,
 }
 
 impl Default for Machine {
@@ -68,9 +83,25 @@ impl Machine {
             vram: vec![0; VRAM_SIZE],
             serial: Vec::new(),
             onchip: OnChip::default(),
+            pvr: Pvr::default(),
             regs: HashMap::new(),
             unmodelled: 0,
             rom_writes: 0,
+            access_log: None,
+        }
+    }
+
+    fn log_access(&mut self, a: u32, write: Option<u32>) {
+        let Some(log) = self.access_log.as_mut() else { return };
+        let key = if a >> 26 == 4 { a & 0xFF00_0000 } else { a };
+        let e = log.entry(key).or_default();
+        match write {
+            Some(v) => {
+                e.writes += 1;
+                e.first_write.get_or_insert(v);
+                e.last_write = Some(v);
+            }
+            None => e.reads += 1,
         }
     }
 
@@ -83,7 +114,9 @@ impl Machine {
         match p >> 26 {
             0 if (p as usize) < ROM_SIZE => Target::Rom(p as usize),
             0 if ((p as usize) - ROM_SIZE) < FLASH_SIZE => Target::Flash(p as usize - ROM_SIZE),
-            1 => Target::Vram((p as usize) & (VRAM_SIZE - 1)),
+            // Address bit 24 picks the 32-bit interface; `vram` is stored in its order (pvr.rs).
+            1 if p & 0x0100_0000 != 0 => Target::Vram((p as usize) & (VRAM_SIZE - 1)),
+            1 => Target::Vram(pvr::vram64_to_32((p as usize) & (VRAM_SIZE - 1))),
             3 => Target::Ram((p as usize) & (RAM_SIZE - 1)),
             7 => Target::P4(p | 0xE000_0000),
             _ => Target::Other(p),
@@ -95,8 +128,13 @@ impl Machine {
             SCFSR2 => SCFSR2_READY as u32,
             SCSCR2 => (self.onchip.scif_tie as u32) << 7 | self.onchip.read(a) & !0x80,
             0xFF80_0000..=0xFFFF_FFFF => self.onchip.read(a),
+            0x005F_8000..=0x005F_9FFF => {
+                self.log_access(a, None);
+                self.pvr.reg(a & !3)
+            }
             _ => {
                 self.unmodelled += 1;
+                self.log_access(a, None);
                 self.regs.get(&a).copied().unwrap_or(0)
             }
         }
@@ -115,8 +153,13 @@ impl Machine {
                     self.run_dma(ch);
                 }
             }
+            0x005F_8000..=0x005F_9FFF => {
+                self.log_access(a, Some(v));
+                self.pvr.set_reg(a & !3, v);
+            }
             _ => {
                 self.unmodelled += 1;
+                self.log_access(a, Some(v));
                 self.regs.insert(a, v);
             }
         }
