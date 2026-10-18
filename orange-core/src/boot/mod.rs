@@ -25,6 +25,10 @@ pub const VEC_SYSINFO: u32 = 0x8C00_00B0;
 pub const VEC_ROMFONT: u32 = 0x8C00_00B4;
 pub const VEC_FLASHROM: u32 = 0x8C00_00B8;
 pub const VEC_GDROM: u32 = 0x8C00_00BC;
+/// A vector IP.BIN's licence-screen code calls (observed from all six exit titles, 2026-10-18; no
+/// allowed source documents it). Ours returns at once and logs the registers: what the code does
+/// after the call is being observed.
+pub const VEC_E0: u32 = 0x8C00_00E0;
 
 /// Our stubs, 8 bytes apart, in the syscall area.
 const STUBS: u32 = 0x8C00_1000;
@@ -32,6 +36,7 @@ const STUB_SYSINFO: u32 = STUBS;
 const STUB_ROMFONT: u32 = STUBS + 8;
 const STUB_FLASHROM: u32 = STUBS + 16;
 const STUB_GDROM: u32 = STUBS + 24;
+const STUB_E0: u32 = STUBS + 32;
 /// SYSINFO_ID's 8 bytes (ours: zero until M4 gives the console an id setting).
 const SYSINFO_ID: u32 = STUBS + 0x100;
 
@@ -47,6 +52,8 @@ pub struct Hle {
     pub log: Vec<String>,
     /// Syscalls served.
     pub calls: u64,
+    /// The last GD-ROM request id handed out.
+    pub gd_next_id: u32,
 }
 
 /// Loads IP.BIN and the boot file from the disc and sets the machine up to run IP.BIN's entry.
@@ -75,12 +82,18 @@ pub fn boot_disc(dc: &mut Dreamcast, disc: &mut Disc) -> io::Result<()> {
 pub fn install(dc: &mut Dreamcast) {
     dc.bus.rom.copy_from_slice(&rom::image());
     let stub = [HLE_TRAP, 0x000B, 0x0009, 0x0009]; // trap; RTS; NOP; (pad)
-    for at in [STUB_SYSINFO, STUB_ROMFONT, STUB_FLASHROM, STUB_GDROM] {
+    for at in [STUB_SYSINFO, STUB_ROMFONT, STUB_FLASHROM, STUB_GDROM, STUB_E0] {
         for (i, w) in stub.iter().enumerate() {
             dc.bus.write16(at + 2 * i as u32, *w);
         }
     }
-    for (v, s) in [(VEC_SYSINFO, STUB_SYSINFO), (VEC_ROMFONT, STUB_ROMFONT), (VEC_FLASHROM, STUB_FLASHROM), (VEC_GDROM, STUB_GDROM)] {
+    for (v, s) in [
+        (VEC_SYSINFO, STUB_SYSINFO),
+        (VEC_ROMFONT, STUB_ROMFONT),
+        (VEC_FLASHROM, STUB_FLASHROM),
+        (VEC_GDROM, STUB_GDROM),
+        (VEC_E0, STUB_E0),
+    ] {
         dc.bus.write32(v, s);
     }
 }
@@ -120,8 +133,29 @@ pub fn syscall(dc: &mut Dreamcast, pc: u32) {
                 Some(0)
             }
             (0, 10) => Some(0), // SECTOR_MODE
+            (0, 0) => {
+                // SEND_COMMAND: r4 = the command code, r5 = its parameter block. Logged while the codes
+                // are being observed (none is documented in an allowed source); every request
+                // "completes" at once.
+                let p: Vec<String> = (0..4).map(|i| format!("{:08X}", dc.bus.read32(r[5].wrapping_add(4 * i)))).collect();
+                dc.hle.log.push(format!("GD cmd {} params @{:08X} [{}] pr {:08X}", r[4], r[5], p.join(" "), dc.cpu.pr));
+                dc.hle.gd_next_id += 1;
+                Some(dc.hle.gd_next_id)
+            }
+            (0, 1) => {
+                // CHECK_COMMAND: completed (2), extended status zero
+                for i in 0..4 {
+                    dc.bus.write32(r[5].wrapping_add(4 * i), 0);
+                }
+                Some(2)
+            }
             (s, f) => fail(dc, format!("GDROM r6={s} r7={f} (the command queue is M4)")),
         },
+        STUB_E0 => {
+            let msg = format!("vector E0: r4 {:08X} r5 {:08X} r6 {:08X} r7 {:08X} pr {:08X}", r[4], r[5], r[6], r[7], dc.cpu.pr);
+            dc.hle.log.push(msg);
+            None
+        }
         _ => fail(dc, format!("HLE trap at {pc:08X} outside the stubs")),
     };
     if let Some(v) = ret {

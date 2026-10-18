@@ -84,7 +84,7 @@ pub struct Sh4 {
     pub ccn: Ccn,
     next_pc: u32,
     /// The instruction being executed, and the branch whose slot it is (for exception PCs).
-    cur_pc: u32,
+    pub(crate) cur_pc: u32,
     slot_branch: Option<u32>,
 }
 

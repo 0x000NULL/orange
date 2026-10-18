@@ -239,7 +239,13 @@ macro_rules! access {
         fn $read(&mut self, addr: u32) -> $t {
             let get = |m: &[u8], o: usize| <$t>::from_le_bytes(m[o..o + $n].try_into().unwrap());
             match Self::decode(addr) {
-                Target::Ram(o) => get(&self.ram, o),
+                Target::Ram(o) => {
+                    // The system area below IP.BIN (vectors, work RAM the boot ROM leaves)
+                    if o < 0x8000 && self.access_log.is_some() {
+                        self.log_access(0x0C00_0000 | o as u32, None);
+                    }
+                    get(&self.ram, o)
+                }
                 Target::Rom(o) => get(&self.rom, o),
                 Target::Flash(o) => get(&self.flash, o),
                 Target::Vram(o) => get(&self.vram, o),

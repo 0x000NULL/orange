@@ -16,11 +16,11 @@ SA1 (2026-10-18; SA1 not in RomM).
 
 | Title | Images | Result |
 |---|---|---|
-| Sonic Adventure 2 (USA) | `.chd` (RomM 30015) | not run yet |
-| Marvel vs. Capcom 2 (USA) | `.chd` (RomM 29934) | not run yet |
-| Crazy Taxi (USA) | `.chd` (RomM 29854) | not run yet |
-| Sega Rally 2 (USA) | `.chd` (RomM 30002) | not run yet |
-| Resident Evil - Code: Veronica (USA) | 2 x `.chd` + `.m3u` (RomM 29988) | not run yet |
-| Soulcalibur (USA) | `.chd` (RomM 30018) | not run yet |
+| Sonic Adventure 2 (USA) | `.chd` (RomM 30015) | first boot run 2026-10-18: CHD and IP.BIN read, the licence screen renders (scan-out), then stops at the GD-ROM/flash/interrupt gaps (see PROGRESS) |
+| Marvel vs. Capcom 2 (USA) | `.chd` (RomM 29934) | first boot run 2026-10-18: licence screen renders |
+| Crazy Taxi (USA) | `.chd` (RomM 29854) | first boot run 2026-10-18: licence screen renders; through bootstrap 1, then its own code in low RAM waits (an interrupt, likely) |
+| Sega Rally 2 (USA) | `.chd` (RomM 30002) | first boot run 2026-10-18: licence screen renders; boot file 0WINCEOS.BIN |
+| Resident Evil - Code: Veronica (USA) | 2 x `.chd` + `.m3u` (RomM 29988) | first boot run 2026-10-18 (through the `.m3u`): licence screen renders |
+| Soulcalibur (USA) | `.chd` (RomM 30018) | first boot run 2026-10-18: licence screen renders; reaches its own code (8C2216B2), then asks FLASHROM_READ |
 | *spare* Power Stone 2 (USA) | `.chd` (RomM 29972) | not run yet |
 | *spare* Shenmue (USA) disc 1 | `.chd` (RomM 30007) | not run yet |

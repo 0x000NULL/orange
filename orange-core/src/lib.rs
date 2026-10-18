@@ -24,6 +24,21 @@ pub struct Dreamcast {
     pub disc: Option<disc::Disc>,
     /// Fields run.
     pub field: u64,
+    /// When set, the last instructions run (diagnostics; see `PcRing`).
+    pub pc_ring: Option<PcRing>,
+}
+
+/// The last `PcRing::LEN` instructions run as (PC, PR, R0), frozen at the first jump into the boot
+/// ROM area (physical 0-1FFFFFh), where no program should go once booted.
+#[derive(Clone, Debug, Default)]
+pub struct PcRing {
+    pub ring: std::collections::VecDeque<(u32, u32, u32)>,
+    /// The PC that froze the ring.
+    pub frozen_at: Option<u32>,
+}
+
+impl PcRing {
+    pub const LEN: usize = 64;
 }
 
 impl Default for Dreamcast {
@@ -43,7 +58,8 @@ pub struct Mailbox {
 impl Dreamcast {
     /// A machine at reset with our ROM image (no disc).
     pub fn new() -> Self {
-        let mut dc = Dreamcast { cpu: sh4::Sh4::new(), bus: bus::Machine::new(), hle: boot::Hle::default(), disc: None, field: 0 };
+        let mut dc =
+            Dreamcast { cpu: sh4::Sh4::new(), bus: bus::Machine::new(), hle: boot::Hle::default(), disc: None, field: 0, pc_ring: None };
         boot::install(&mut dc);
         dc
     }
@@ -66,6 +82,17 @@ impl Dreamcast {
         while self.cpu.cycles < end {
             self.bus.onchip.now = self.cpu.cycles;
             self.cpu.step(&mut self.bus);
+            if let Some(r) = self.pc_ring.as_mut()
+                && r.frozen_at.is_none()
+            {
+                if r.ring.len() == PcRing::LEN {
+                    r.ring.pop_front();
+                }
+                r.ring.push_back((self.cpu.cur_pc, self.cpu.pr, self.cpu.r[0]));
+                if self.cpu.pc & 0x1FFF_FFFF < 0x0020_0000 {
+                    r.frozen_at = Some(self.cpu.pc);
+                }
+            }
             if let Some(pc) = self.cpu.hle.take() {
                 boot::syscall(self, pc);
             }

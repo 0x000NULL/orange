@@ -1,4 +1,4 @@
-//! `orange-test <disc> [--frames N] [--tty] [--expect TEXT] [--trace] [--bench] [--regs] [--shot PNG]`: boot a disc headless and
+//! `orange-test <disc> [--frames N] [--tty] [--expect TEXT] [--trace] [--bench] [--regs] [--shot PNG] [--pcs]`: boot a disc headless and
 //! check it. Exit 0 = pass, 1 = a check failed, 2 = an error.
 
 use std::path::PathBuf;
@@ -13,6 +13,7 @@ fn main() -> ExitCode {
     let mut trace = false;
     let mut bench = false;
     let mut regs = false;
+    let mut pcs = false;
     let mut shot: Option<PathBuf> = None;
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -28,6 +29,7 @@ fn main() -> ExitCode {
             "--trace" => trace = true,
             "--bench" => bench = true,
             "--regs" => regs = true,
+            "--pcs" => pcs = true,
             "--shot" => match args.next() {
                 Some(p) => shot = Some(PathBuf::from(p)),
                 None => return usage("--shot needs a path"),
@@ -46,6 +48,9 @@ fn main() -> ExitCode {
     };
     if trace && let Some(m) = &dc.hle.meta {
         eprintln!("IP.BIN: {:?} boot file {:?} areas {:?}", m.title, m.boot_file, m.areas);
+    }
+    if pcs {
+        dc.pc_ring = Some(Default::default());
     }
     if regs {
         dc.bus.access_log = Some(Default::default());
@@ -86,6 +91,12 @@ fn main() -> ExitCode {
             eprintln!("reg {a:08X} r {} w {} first {} last {}", e.reads, e.writes, v(e.first_write), v(e.last_write));
         }
     }
+    if let Some(r) = &dc.pc_ring {
+        eprintln!("pcs (frozen at {:08X?}):", r.frozen_at);
+        for (pc, pr, r0) in &r.ring {
+            eprintln!("pc {pc:08X} pr {pr:08X} r0 {r0:08X}");
+        }
+    }
     if let Some(path) = &shot {
         let f = dc.bus.pvr.scan_out(&dc.bus.vram);
         if let Err(e) = save_png(path, &f) {
@@ -109,7 +120,7 @@ fn main() -> ExitCode {
 
 fn usage(why: &str) -> ExitCode {
     eprintln!(
-        "orange-test: {why}\nusage: orange-test <disc> [--frames N] [--tty] [--expect TEXT] [--trace] [--bench] [--regs] [--shot PNG]"
+        "orange-test: {why}\nusage: orange-test <disc> [--frames N] [--tty] [--expect TEXT] [--trace] [--bench] [--regs] [--shot PNG] [--pcs]"
     );
     ExitCode::from(2)
 }
