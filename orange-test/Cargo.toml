@@ -9,6 +9,7 @@ rust-version.workspace = true
 
 [dependencies]
 orange-core = { path = "../orange-core" }
+orange-sw = { path = "../orange-sw" }
 png = "0.18"
 
 [[bin]]

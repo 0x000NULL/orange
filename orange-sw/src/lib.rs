@@ -100,6 +100,41 @@ impl Target {
     }
 }
 
+/// A render started by a title: its polygons as the TA received them (orange-core `pvr::ta`, every
+/// layout there a hypothesis from observed streams) and its output registers.
+///
+/// Ours, provisional until titles show otherwise: lists 0 and 4 are drawn as opaque, list 2 as
+/// translucent, lists 1 and 3 not at all; each strip as triangles (0,1,2), (1,2,3), ...; colour
+/// from the vertex's ARGB word; z as given, larger nearer; a black background at depth 0.
+/// **Textures are not sampled yet:** a textured polygon is drawn in its vertex colour.
+pub fn scene_from_job(job: &orange_core::pvr::RenderJob) -> (Scene, Target) {
+    let mut scene =
+        Scene { width: job.width as usize, height: job.height as usize, background: [0.0, 0.0, 0.0, 1.0], ..Default::default() };
+    for poly in &job.polys {
+        let into = match poly.list {
+            0 | 4 => &mut scene.opaque,
+            2 => &mut scene.translucent,
+            _ => continue,
+        };
+        for strip in &poly.strips {
+            for w in strip.windows(3) {
+                let v = |t: &orange_core::pvr::ta::Vertex| {
+                    let c = |s: u32| (t.base >> s & 0xFF) as f32 / 255.0;
+                    Vertex { x: t.x, y: t.y, z: t.z, color: [c(16), c(8), c(0), c(24)] }
+                };
+                into.push(Tri([v(&w[0]), v(&w[1]), v(&w[2])]));
+            }
+        }
+    }
+    (scene, Target::from_regs(job.fb_w_ctrl, job.fb_w_linestride, job.fb_w_sof1))
+}
+
+/// Renders a title's render job into video RAM (its 32-bit view).
+pub fn render_job(job: &orange_core::pvr::RenderJob, vram: &mut [u8]) {
+    let (scene, target) = scene_from_job(job);
+    render(&scene, vram, &target);
+}
+
 /// Renders `scene` into video RAM (its 32-bit view) per 32x32 tile.
 pub fn render(scene: &Scene, vram: &mut [u8], target: &Target) {
     let Some(bpp) = target.bytes_per_pixel() else { return };
@@ -326,6 +361,34 @@ mod tests {
                 assert_eq!((p >> 16 & 0xFF, p >> 8 & 0xFF), want, "{compare:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_ta_stream_renders_through_the_core() {
+        // our own stream in the inferred format, through orange-core's TA and the render registers
+        use orange_core::pvr::{Pvr, ta::Ta};
+        let mut ta = Ta::default();
+        let send = |ta: &mut Ta, p: [u32; 8]| p.iter().for_each(|&w| _ = ta.write(w));
+        let vtx = |end: bool, x: f32, y: f32| {
+            [if end { 0xF000_0000 } else { 0xE000_0000 }, x.to_bits(), y.to_bits(), 1f32.to_bits(), 0, 0, 0xFFFF_0000, 0]
+        };
+        send(&mut ta, [0x8080_0002, 0, 0, 0, 0, 0, 0, 0]);
+        send(&mut ta, vtx(false, 0.0, 0.0));
+        send(&mut ta, vtx(false, 32.0, 0.0));
+        send(&mut ta, vtx(false, 0.0, 32.0));
+        send(&mut ta, vtx(true, 32.0, 32.0));
+        send(&mut ta, [0; 8]);
+        let mut pvr = Pvr { ta, ..Default::default() };
+        pvr.set_reg(orange_core::pvr::FB_W_CTRL, 1); // RGB565
+        pvr.set_reg(orange_core::pvr::FB_W_LINESTRIDE, 64 * 2 / 8);
+        pvr.set_reg(orange_core::pvr::FB_X_CLIP, 63 << 16);
+        pvr.set_reg(orange_core::pvr::FB_Y_CLIP, 63 << 16);
+        let job = pvr.render_job();
+        let mut vram = vec![0u8; 1 << 20];
+        render_job(&job, &mut vram);
+        let px = |x: usize, y: usize| u16::from_le_bytes([vram[y * 128 + x * 2], vram[y * 128 + x * 2 + 1]]);
+        assert_eq!(px(16, 16), 0xF800, "inside the strip's square: red");
+        assert_eq!(px(48, 48), 0, "outside: black");
     }
 
     #[test]

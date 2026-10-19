@@ -120,6 +120,7 @@ fn main() -> ExitCode {
         }
     }
     dc.regs_at = regs_at.map(|pc| (pc, Vec::new()));
+    dc.render_hook = Some(Box::new(orange_sw::render_job));
     if pcs {
         dc.pc_ring = Some(orange_core::PcRing { freeze_on_exception: pcs_exc, exception_code: pcs_code, ..Default::default() });
     }

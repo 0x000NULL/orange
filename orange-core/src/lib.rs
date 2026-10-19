@@ -34,7 +34,12 @@ pub struct Dreamcast {
     /// When set, R0-R15 each time the instruction at this PC is about to run, the first 256
     /// (diagnostics: a compare's operands as the title checks them).
     pub regs_at: Option<(u32, Vec<[u32; 16]>)>,
+    /// The renderer: given each render started (STARTRENDER) and video RAM (its 32-bit view).
+    /// orange-core has no renderer of its own; without a hook renders are dropped.
+    pub render_hook: Option<RenderHook>,
 }
+
+pub type RenderHook = Box<dyn FnMut(&pvr::RenderJob, &mut [u8])>;
 
 /// The last `PcRing::LEN` instructions run as (PC, opcode, SR, R0-R15 after it), frozen at the first jump into the boot
 /// ROM area (physical 0-1FFFFFh), where no program should go once booted, at a branch to itself
@@ -82,6 +87,7 @@ impl Dreamcast {
             field: 0,
             pc_ring: None,
             regs_at: None,
+            render_hook: None,
         };
         boot::install(&mut dc);
         dc
@@ -153,6 +159,14 @@ impl Dreamcast {
             }
             if let Some(pc) = self.cpu.hle.take() {
                 boot::syscall(self, pc);
+            }
+            if !self.bus.pvr.jobs.is_empty() {
+                let jobs = std::mem::take(&mut self.bus.pvr.jobs);
+                if let Some(hook) = self.render_hook.as_mut() {
+                    for job in &jobs {
+                        hook(job, &mut self.bus.vram);
+                    }
+                }
             }
             while next_ev < events.len() && self.cpu.cycles >= events[next_ev].0 {
                 {

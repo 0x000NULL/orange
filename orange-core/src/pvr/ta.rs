@@ -14,10 +14,43 @@
 //!   wait, sends an empty list 0 and waits without ever starting a render. An earlier try (bit 7 +
 //!   list for every list) was backed out when RE:CV, still stuck before this point, never cleared
 //!   it; `the_list_end_bit_hypothesis_is_pinned` pins this one until a title shows otherwise.
+//! - **The polygon parameters (determined by testing, 2026-10-19; hypotheses):** a title's polygon
+//!   path is 10000000h-107FFFFFh (only kinds 0, 4 and 7 arrive there). A global packet (kind 4)
+//!   opens a polygon type: word 0 holds the list (26-24) and, with bit 3 set, a texture (its word 3
+//!   then carries a texture address, word 3 bits 20-0 x 8, which matches where the title writes its
+//!   texture data through 11000000h + address). Words 1 and 2 are kept for the renderer. A vertex
+//!   (kind 7) carries x, y and z as floats in words 1-3; bit 28 of word 0 ends a strip, and each
+//!   strip is drawn as triangles (0,1,2), (1,2,3), .... Untextured vertices carry a packed ARGB
+//!   colour in word 6; textured ones u and v as floats in words 4-5 and colours in words 6-7.
+//!   Global types whose vertices are 64 bytes (seen as continuation packets) are not parsed yet:
+//!   their vertices are counted in `skipped`, not drawn.
 //!
-//! Every packet is kept in `packets` for the reference renderer to come.
+//! Every packet is kept in `packets`, and the parsed polygons in `polys`.
 
 pub const TA_LIST_INIT: u32 = 0x005F_8144;
+
+/// One vertex as the TA received it (hypothesis, above).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Vertex {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub u: f32,
+    pub v: f32,
+    /// ARGB.
+    pub base: u32,
+    pub offset: u32,
+}
+
+/// One polygon type (a global packet) and the strips sent with it.
+#[derive(Clone, Debug, Default)]
+pub struct Poly {
+    pub list: u32,
+    /// Global packet words 0-3 (word 3 = the texture word when textured).
+    pub words: [u32; 4],
+    pub textured: bool,
+    pub strips: Vec<Vec<Vertex>>,
+}
 
 /// The Holly status bit ending list `n` raises (hypothesis, above).
 pub fn list_end_bit(n: u32) -> u32 {
@@ -36,6 +69,42 @@ pub struct Ta {
     pub packets: Vec<[u32; 8]>,
     /// The list the last global parameters opened (hypothesis: word 0 bits 26-24).
     list: Option<u32>,
+    /// The polygons received since the last list initialisation.
+    pub polys: Vec<Poly>,
+    /// The strip being received.
+    strip: Vec<Vertex>,
+    /// Vertices of polygon types not parsed yet (see the module notes).
+    pub skipped: u64,
+}
+
+/// Word-0 bits of a global packet whose vertex layout has been observed (32-byte vertices):
+/// RE:CV's 828C0002h and 828C000Ah differ only in bit 3 (the texture); anything with other low
+/// bits (0-7 beside 1 and 3) is not parsed yet.
+fn parsed_type(w0: u32) -> bool {
+    w0 & 0xF5 == 0
+}
+
+impl Ta {
+    fn vertex(&mut self, p: &[u32; 8]) {
+        let Some(poly) = self.polys.last() else { return };
+        if !parsed_type(poly.words[0]) {
+            self.skipped += 1;
+            return;
+        }
+        let f = f32::from_bits;
+        let v = if poly.textured {
+            Vertex { x: f(p[1]), y: f(p[2]), z: f(p[3]), u: f(p[4]), v: f(p[5]), base: p[6], offset: p[7] }
+        } else {
+            Vertex { x: f(p[1]), y: f(p[2]), z: f(p[3]), base: p[6], ..Default::default() }
+        };
+        self.strip.push(v);
+        if p[0] & 1 << 28 != 0 {
+            let s = std::mem::take(&mut self.strip);
+            if let Some(poly) = self.polys.last_mut() {
+                poly.strips.push(s);
+            }
+        }
+    }
 }
 
 impl Ta {
@@ -51,10 +120,19 @@ impl Ta {
         self.packets.push(p);
         match p[0] >> 29 {
             4 => {
-                self.list.get_or_insert(p[0] >> 24 & 7);
+                let list = *self.list.get_or_insert(p[0] >> 24 & 7);
+                self.strip.clear();
+                self.polys.push(Poly { list, words: [p[0], p[1], p[2], p[3]], textured: p[0] & 8 != 0, strips: Vec::new() });
                 0
             }
-            0 => self.list.take().map_or(0, list_end_bit),
+            7 => {
+                self.vertex(&p);
+                0
+            }
+            0 => {
+                self.strip.clear();
+                self.list.take().map_or(0, list_end_bit)
+            }
             _ => 0,
         }
     }
@@ -64,6 +142,8 @@ impl Ta {
         self.pending.clear();
         self.packets.clear();
         self.list = None;
+        self.polys.clear();
+        self.strip.clear();
     }
 }
 
@@ -87,5 +167,45 @@ mod tests {
         let raised: u32 = end.iter().map(|&w| ta.write(w)).sum();
         assert_eq!(raised, 0);
         assert_eq!((list_end_bit(3), list_end_bit(4), list_end_bit(5)), (1 << 10, 1 << 21, 0));
+    }
+
+    fn send(ta: &mut Ta, p: [u32; 8]) {
+        for w in p {
+            ta.write(w);
+        }
+    }
+
+    fn vtx(end: bool, x: f32, y: f32, z: f32, argb: u32) -> [u32; 8] {
+        let w0 = if end { 0xF000_0000 } else { 0xE000_0000 };
+        [w0, x.to_bits(), y.to_bits(), z.to_bits(), 0, 0, argb, 0]
+    }
+
+    #[test]
+    fn a_strip_of_four_untextured_vertices() {
+        // our own stream in the inferred format: list 0, untextured, one strip of 4
+        let mut ta = Ta::default();
+        send(&mut ta, [0x8080_0002, 0, 0, 0, 0, 0, 0, 0]);
+        send(&mut ta, vtx(false, 0.0, 0.0, 1.0, 0xFF00_00FF));
+        send(&mut ta, vtx(false, 10.0, 0.0, 1.0, 0xFF00_00FF));
+        send(&mut ta, vtx(false, 0.0, 10.0, 1.0, 0xFF00_00FF));
+        send(&mut ta, vtx(true, 10.0, 10.0, 1.0, 0xFF00_00FF));
+        send(&mut ta, [0; 8]);
+        assert_eq!(ta.polys.len(), 1);
+        let p = &ta.polys[0];
+        assert_eq!((p.list, p.textured, p.strips.len(), p.strips[0].len()), (0, false, 1, 4));
+        assert_eq!((p.strips[0][3].x, p.strips[0][3].y, p.strips[0][3].base), (10.0, 10.0, 0xFF00_00FF));
+    }
+
+    #[test]
+    fn textured_vertices_carry_uv_and_unknown_types_are_skipped() {
+        let mut ta = Ta::default();
+        send(&mut ta, [0x8280_000A, 0, 0, 0x2808_1000, 0, 0, 0, 0]);
+        send(&mut ta, [0xF000_0000, 1f32.to_bits(), 2f32.to_bits(), 1f32.to_bits(), 0.5f32.to_bits(), 0.25f32.to_bits(), !0, 0]);
+        let p = &ta.polys[0];
+        assert_eq!((p.list, p.textured, p.strips[0][0].u, p.strips[0][0].v), (2, true, 0.5, 0.25));
+        // a type with other low bits: not parsed, counted
+        send(&mut ta, [0x8280_0010, 0, 0, 0, 0, 0, 0, 0]);
+        send(&mut ta, vtx(true, 0.0, 0.0, 1.0, 0));
+        assert_eq!((ta.skipped, ta.polys[1].strips.len()), (1, 0));
     }
 }

@@ -310,7 +310,10 @@ impl Machine {
                 self.log_access(a, Some(v));
                 self.pvr.set_reg(a & !3, v);
                 if a & !3 == pvr::STARTRENDER {
-                    // the render, at once (orange-sw is not wired yet); its end raises bit 2
+                    // the render is queued for the renderer (Dreamcast::render_hook) and taken as
+                    // done at once: its end raises bit 2 (hypothesis, holly::IST_RENDER_DONE)
+                    let job = self.pvr.render_job();
+                    self.pvr.jobs.push(job);
                     self.holly.raise(crate::holly::IST_RENDER_DONE);
                     self.update_irl();
                 }
@@ -319,10 +322,28 @@ impl Machine {
                 if let Some(d) = self.ta_dump.as_mut() {
                     d.push((a, v));
                 }
-                let bits = self.pvr.ta.write(v);
-                if bits != 0 {
-                    self.holly.raise(bits);
-                    self.update_irl();
+                match a & 0x01FF_FFFF {
+                    // the polygon path (observed: only kinds 0, 4 and 7 arrive here)
+                    0..=0x007F_FFFF => {
+                        let bits = self.pvr.ta.write(v);
+                        if bits != 0 {
+                            self.holly.raise(bits);
+                            self.update_irl();
+                        }
+                    }
+                    // texture memory, written directly (observed: RE:CV writes its textures at
+                    // 11000000h + the address its texture words give); **hypothesis:** through the
+                    // 64-bit interface, as the renderer reads textures
+                    o @ 0x0100_0000.. => {
+                        for (i, b) in v.to_le_bytes().iter().enumerate() {
+                            let at = pvr::vram64_to_32((o as usize + i) & (VRAM_SIZE - 1));
+                            self.vram[at] = *b;
+                        }
+                    }
+                    _ => {
+                        self.unmodelled += 1;
+                        self.log_access(a, Some(v));
+                    }
                 }
             }
             _ => {

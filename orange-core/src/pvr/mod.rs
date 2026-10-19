@@ -60,6 +60,43 @@ pub fn vram64_to_32(off: usize) -> usize {
 pub struct Pvr {
     pub regs: Vec<u32>,
     pub ta: ta::Ta,
+    /// Renders started (STARTRENDER) and not yet taken by the renderer.
+    pub jobs: Vec<RenderJob>,
+}
+
+/// The render output registers (pvr.html: FB_W_CTRL, FB_W_LINESTRIDE, FB_W_SOF1).
+pub const FB_W_CTRL: u32 = 0x005F_8048;
+pub const FB_W_LINESTRIDE: u32 = 0x005F_804C;
+pub const FB_W_SOF1: u32 = 0x005F_8060;
+/// The render's clip, seen at runtime as 027F0000h and 01DF0000h for a
+/// 640x480 frame; **hypothesis:** bits 26-16 are the last column/line drawn.
+pub const FB_X_CLIP: u32 = 0x005F_8068;
+pub const FB_Y_CLIP: u32 = 0x005F_806C;
+
+/// What a render needs: the polygons the TA received and the output registers at STARTRENDER.
+#[derive(Clone, Debug, Default)]
+pub struct RenderJob {
+    pub polys: Vec<ta::Poly>,
+    pub fb_w_ctrl: u32,
+    pub fb_w_linestride: u32,
+    pub fb_w_sof1: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Pvr {
+    /// A render's input at STARTRENDER.
+    pub fn render_job(&self) -> RenderJob {
+        let clip = |r: u32| (self.reg(r) >> 16 & 0x7FF) + 1;
+        RenderJob {
+            polys: self.ta.polys.clone(),
+            fb_w_ctrl: self.reg(FB_W_CTRL),
+            fb_w_linestride: self.reg(FB_W_LINESTRIDE),
+            fb_w_sof1: self.reg(FB_W_SOF1),
+            width: clip(FB_X_CLIP),
+            height: clip(FB_Y_CLIP),
+        }
+    }
 }
 
 impl Default for Pvr {
@@ -67,7 +104,7 @@ impl Default for Pvr {
         let mut regs = vec![0; REG_COUNT];
         regs[((PVR_ID_REG - REG_BASE) / 4) as usize] = PVR_ID;
         regs[((PVR_REVISION_REG - REG_BASE) / 4) as usize] = PVR_REVISION;
-        Pvr { regs, ta: ta::Ta::default() }
+        Pvr { regs, ta: ta::Ta::default(), jobs: Vec::new() }
     }
 }
 
