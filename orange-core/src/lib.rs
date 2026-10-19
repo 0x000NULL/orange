@@ -57,6 +57,10 @@ pub struct PcRing {
     pub exception_code: Option<u32>,
     /// Freeze when the PC enters [lo, hi] from outside it, from this field on (`--pcs-enter`).
     pub freeze_enter: Option<(u32, u32, u64)>,
+    /// With `freeze_enter`: instructions to keep recording after the entry (`+N`).
+    pub enter_after: u32,
+    /// Instructions run since the entry.
+    pub since_enter: Option<u32>,
     /// Instructions run since the watched access (the ring freezes `AFTER_HIT` later).
     pub after_hit: u32,
 }
@@ -162,9 +166,15 @@ impl Dreamcast {
                     let from_ram = self.cpu.cur_pc & 0x1C00_0000 == 0x0C00_0000 && self.cpu.cur_pc & 0x00FF_FFFF >= 0x1_0000;
                     self.field >= from && inside(self.cpu.pc) && !inside(self.cpu.cur_pc) && from_ram
                 });
+                // --pcs-enter ...+N: keep recording N instructions past the entry
+                if entered && r.since_enter.is_none() {
+                    r.since_enter = Some(0);
+                } else if let Some(n) = r.since_enter.as_mut() {
+                    *n += 1;
+                }
                 let rule = if self.cpu.pc & 0x1FFF_FFFF < 0x0020_0000 {
                     Some("a jump into the boot ROM area")
-                } else if entered {
+                } else if r.since_enter.is_some_and(|n| n >= r.enter_after) {
                     Some("--pcs-enter")
                 } else if r.after_hit > PcRing::AFTER_HIT {
                     Some("the watch hit")
