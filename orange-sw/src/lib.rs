@@ -1,1 +1,319 @@
-//! The PowerVR2 reference renderer: ISP/TSP per 32x32 tile, exact, 1x, threaded (M2). A stub until then.
+//! The PowerVR2 reference renderer: ISP/TSP per 32x32 tile, exact, 1x (M2). Its input is a list of
+//! screen-space triangles (`Scene`); the tile accelerator's packets reach it through a translation
+//! in orange-core once their format has been observed, so nothing here depends on that format.
+//!
+//! Sources:
+//! - Comstedt, "PowerVR" (pvr.html, 2001-04-25): rendering is done per 32x32 tile into an internal
+//!   buffer, then copied to the frame buffer; the render output registers: FB_W_CTRL A05F8048h (COL
+//!   bits 2-0: 000 RGB555, 001 RGB565, 010 ARGB4444, 011 ARGB1555, 101 RGB0888 (4 bytes), 110
+//!   ARGB8888; D bit 3 dither; TH bits 23-16 the alpha threshold for ARGB1555; little endian, blue
+//!   first), FB_W_LINESTRIDE A05F804Ch (bytes / 8), FB_W_SOF A05F8060h (the address tiles are
+//!   offset from).
+//! - **COL = 100 is not in pvr.html's table.** Soulcalibur and RE:CV write FB_W_CTRL = 4 together with
+//!   a 24-bit packed display mode (FB_R_CTRL COL = 2) and a line stride of F0h x 8 = 1920 bytes for
+//!   640 pixels: ours takes 100 as packed RGB888, 3 bytes (an inference, CLEAN-ROOM).
+//! - US6906715B1 (Imagination, 1998): opaque surfaces first; translucent ones sorted back to front
+//!   per pixel and depth-tested "greater than" against the closest opaque depth. Ours: a larger
+//!   depth is nearer (the compare that patent names), configurable per scene until titles show it.
+//!
+//! Provisional (until titles show otherwise): colours are interpolated affinely in screen space;
+//! translucent fragments blend source-alpha over destination; no dithering yet (D is ignored).
+
+pub const TILE: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vertex {
+    pub x: f32,
+    pub y: f32,
+    /// Depth; with `DepthCompare::Greater` a larger value is nearer.
+    pub z: f32,
+    /// RGBA, 0..1.
+    pub color: [f32; 4],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tri(pub [Vertex; 3]);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum DepthCompare {
+    /// A fragment passes when its depth is greater than the stored one (US6906715's compare).
+    #[default]
+    Greater,
+    GreaterEqual,
+    Less,
+    LessEqual,
+    Always,
+}
+
+impl DepthCompare {
+    fn passes(self, z: f32, stored: f32) -> bool {
+        match self {
+            DepthCompare::Greater => z > stored,
+            DepthCompare::GreaterEqual => z >= stored,
+            DepthCompare::Less => z < stored,
+            DepthCompare::LessEqual => z <= stored,
+            DepthCompare::Always => true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Scene {
+    /// The area to render, in pixels (whole tiles are rendered, writes are clipped to it).
+    pub width: usize,
+    pub height: usize,
+    pub background: [f32; 4],
+    /// The depth every pixel starts at.
+    pub clear_depth: f32,
+    pub compare: DepthCompare,
+    pub opaque: Vec<Tri>,
+    pub translucent: Vec<Tri>,
+}
+
+/// Where and how the frame buffer is written (the render output registers).
+#[derive(Clone, Copy, Debug)]
+pub struct Target {
+    /// Byte address in video RAM's 32-bit view (FB_W_SOF).
+    pub sof: u32,
+    /// Bytes per line (FB_W_LINESTRIDE x 8).
+    pub stride: u32,
+    /// FB_W_CTRL's COL.
+    pub format: u32,
+    /// FB_W_CTRL's TH (ARGB1555's alpha threshold).
+    pub alpha_threshold: u8,
+}
+
+impl Target {
+    /// From the register values: FB_W_CTRL, FB_W_LINESTRIDE, FB_W_SOF.
+    pub fn from_regs(fb_w_ctrl: u32, linestride: u32, sof: u32) -> Self {
+        Target { sof: sof & 0x007F_FFFF, stride: (linestride & 0x1FF) * 8, format: fb_w_ctrl & 7, alpha_threshold: (fb_w_ctrl >> 16) as u8 }
+    }
+
+    /// Bytes per pixel, or None for a format not known.
+    pub fn bytes_per_pixel(&self) -> Option<usize> {
+        match self.format {
+            0..=3 => Some(2),
+            4 => Some(3),
+            5 | 6 => Some(4),
+            _ => None,
+        }
+    }
+}
+
+/// Renders `scene` into video RAM (its 32-bit view) per 32x32 tile.
+pub fn render(scene: &Scene, vram: &mut [u8], target: &Target) {
+    let Some(bpp) = target.bytes_per_pixel() else { return };
+    let tiles_x = scene.width.div_ceil(TILE);
+    let tiles_y = scene.height.div_ceil(TILE);
+    let mut color = [[0f32; 4]; TILE * TILE];
+    let mut depth = [0f32; TILE * TILE];
+    for ty in 0..tiles_y {
+        for tx in 0..tiles_x {
+            let (x0, y0) = (tx * TILE, ty * TILE);
+            color.fill(scene.background);
+            depth.fill(scene.clear_depth);
+            render_tile(scene, x0, y0, &mut color, &mut depth);
+            write_tile(scene, vram, target, bpp, x0, y0, &color);
+        }
+    }
+}
+
+/// The ISP and TSP for one tile: opaque surfaces, then translucent ones back to front.
+fn render_tile(scene: &Scene, x0: usize, y0: usize, color: &mut [[f32; 4]], depth: &mut [f32]) {
+    for t in &scene.opaque {
+        raster(t, x0, y0, |i, z, c| {
+            if scene.compare.passes(z, depth[i]) {
+                depth[i] = z;
+                color[i] = c;
+            }
+        });
+    }
+    if scene.translucent.is_empty() {
+        return;
+    }
+    // per pixel: every translucent fragment in front of the opaque depth, sorted back to front
+    let mut frags: Vec<Vec<(f32, [f32; 4])>> = vec![Vec::new(); TILE * TILE];
+    for t in &scene.translucent {
+        raster(t, x0, y0, |i, z, c| {
+            if scene.compare.passes(z, depth[i]) {
+                frags[i].push((z, c));
+            }
+        });
+    }
+    let nearer_last = |a: &(f32, [f32; 4]), b: &(f32, [f32; 4])| {
+        let o = a.0.total_cmp(&b.0);
+        // with a "greater" compare a larger depth is nearer: sort ascending to draw it last
+        if matches!(scene.compare, DepthCompare::Less | DepthCompare::LessEqual) { o.reverse() } else { o }
+    };
+    for (i, f) in frags.iter_mut().enumerate() {
+        f.sort_by(nearer_last);
+        for &(_, c) in f.iter() {
+            let a = c[3];
+            for k in 0..3 {
+                color[i][k] = c[k] * a + color[i][k] * (1.0 - a);
+            }
+        }
+    }
+}
+
+/// Calls `f(index in tile, depth, colour)` for each pixel of the tile at (x0, y0) whose centre the
+/// triangle covers (the top-left fill rule, so shared edges are drawn once).
+fn raster(t: &Tri, x0: usize, y0: usize, mut f: impl FnMut(usize, f32, [f32; 4])) {
+    let [a, b, c] = t.0;
+    let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    if area == 0.0 {
+        return;
+    }
+    // orient counter-clockwise in screen space (y down): both windings are drawn
+    let (b, c, area) = if area < 0.0 { (c, b, -area) } else { (b, c, area) };
+    let min_x = a.x.min(b.x).min(c.x).floor().max(x0 as f32) as usize;
+    let max_x = (a.x.max(b.x).max(c.x).ceil() as isize).min((x0 + TILE) as isize - 1);
+    let min_y = a.y.min(b.y).min(c.y).floor().max(y0 as f32) as usize;
+    let max_y = (a.y.max(b.y).max(c.y).ceil() as isize).min((y0 + TILE) as isize - 1);
+    if max_x < min_x as isize || max_y < min_y as isize {
+        return;
+    }
+    let edge = |p: &Vertex, q: &Vertex, x: f32, y: f32| (q.x - p.x) * (y - p.y) - (q.y - p.y) * (x - p.x);
+    // top-left rule: a pixel exactly on an edge belongs to it only if the edge is top or left
+    let top_left = |p: &Vertex, q: &Vertex| (q.y == p.y && q.x < p.x) || q.y < p.y;
+    let bias = |p: &Vertex, q: &Vertex| if top_left(p, q) { 0.0 } else { -f32::MIN_POSITIVE };
+    let (ba, bb, bc) = (bias(&b, &c), bias(&c, &a), bias(&a, &b));
+    for y in min_y..=max_y as usize {
+        let py = y as f32 + 0.5;
+        for x in min_x..=max_x as usize {
+            let px = x as f32 + 0.5;
+            let w0 = edge(&b, &c, px, py);
+            let w1 = edge(&c, &a, px, py);
+            let w2 = edge(&a, &b, px, py);
+            if w0 + ba < 0.0
+                || w1 + bb < 0.0
+                || w2 + bc < 0.0
+                || (w0 == 0.0 && ba < 0.0)
+                || (w1 == 0.0 && bb < 0.0)
+                || (w2 == 0.0 && bc < 0.0)
+            {
+                continue;
+            }
+            let (l0, l1, l2) = (w0 / area, w1 / area, w2 / area);
+            let z = a.z * l0 + b.z * l1 + c.z * l2;
+            let mut col = [0f32; 4];
+            for (k, v) in col.iter_mut().enumerate() {
+                *v = a.color[k] * l0 + b.color[k] * l1 + c.color[k] * l2;
+            }
+            f((y - y0) * TILE + (x - x0), z, col);
+        }
+    }
+}
+
+/// Copies a finished tile to the frame buffer in the target's format (clipped to the scene).
+fn write_tile(scene: &Scene, vram: &mut [u8], t: &Target, bpp: usize, x0: usize, y0: usize, color: &[[f32; 4]]) {
+    let q = |v: f32, bits: u32| ((v.clamp(0.0, 1.0) * ((1 << bits) - 1) as f32) + 0.5) as u32;
+    let len = vram.len();
+    for y in y0..(y0 + TILE).min(scene.height) {
+        for x in x0..(x0 + TILE).min(scene.width) {
+            let [r, g, b, a] = color[(y - y0) * TILE + (x - x0)];
+            let px: u32 = match t.format {
+                0 => q(r, 5) << 10 | q(g, 5) << 5 | q(b, 5),
+                1 => q(r, 5) << 11 | q(g, 6) << 5 | q(b, 5),
+                2 => q(a, 4) << 12 | q(r, 4) << 8 | q(g, 4) << 4 | q(b, 4),
+                3 => ((q(a, 8) >= t.alpha_threshold as u32) as u32) << 15 | q(r, 5) << 10 | q(g, 5) << 5 | q(b, 5),
+                4 | 5 => q(r, 8) << 16 | q(g, 8) << 8 | q(b, 8),
+                _ => q(a, 8) << 24 | q(r, 8) << 16 | q(g, 8) << 8 | q(b, 8),
+            };
+            let at = t.sof as usize + y * t.stride as usize + x * bpp;
+            for (i, byte) in px.to_le_bytes().iter().take(bpp).enumerate() {
+                vram[(at + i) % len] = *byte;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(x: f32, y: f32, z: f32, color: [f32; 4]) -> Vertex {
+        Vertex { x, y, z, color }
+    }
+    const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+    const BLUE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+
+    fn scene(w: usize, h: usize) -> Scene {
+        Scene { width: w, height: h, background: BLUE, clear_depth: 0.0, ..Default::default() }
+    }
+
+    fn px565(vram: &[u8], t: &Target, x: usize, y: usize) -> u16 {
+        let at = t.sof as usize + y * t.stride as usize + x * 2;
+        u16::from_le_bytes([vram[at], vram[at + 1]])
+    }
+
+    #[test]
+    fn a_triangle_over_the_background_in_rgb565() {
+        let mut s = scene(64, 64);
+        s.opaque.push(Tri([v(0.0, 0.0, 1.0, RED), v(64.0, 0.0, 1.0, RED), v(0.0, 64.0, 1.0, RED)]));
+        let t = Target::from_regs(1, 64 * 2 / 8, 0x1000);
+        let mut vram = vec![0u8; 1 << 20];
+        render(&s, &mut vram, &t);
+        assert_eq!(px565(&vram, &t, 2, 2), 0xF800, "inside: red");
+        assert_eq!(px565(&vram, &t, 60, 60), 0x001F, "outside: the blue background");
+    }
+
+    #[test]
+    fn the_nearer_surface_wins_with_greater() {
+        let mut s = scene(32, 32);
+        let full = |z: f32, c| Tri([v(-1.0, -1.0, z, c), v(100.0, -1.0, z, c), v(-1.0, 100.0, z, c)]);
+        s.opaque.push(full(2.0, BLUE));
+        s.opaque.push(full(1.0, RED)); // farther with "greater": hidden
+        let t = Target::from_regs(1, 32 * 2 / 8, 0);
+        let mut vram = vec![0u8; 1 << 20];
+        render(&s, &mut vram, &t);
+        assert_eq!(px565(&vram, &t, 5, 5), 0x001F);
+    }
+
+    #[test]
+    fn shared_edges_are_drawn_once_and_tiles_do_not_seam() {
+        // two triangles making a square across four tiles, translucent at half alpha over black:
+        // a pixel drawn twice would come out brighter
+        let mut s = scene(64, 64);
+        s.background = [0.0, 0.0, 0.0, 1.0];
+        let w = [1.0, 1.0, 1.0, 0.5];
+        s.translucent.push(Tri([v(10.0, 10.0, 1.0, w), v(54.0, 10.0, 1.0, w), v(10.0, 54.0, 1.0, w)]));
+        s.translucent.push(Tri([v(54.0, 10.0, 1.0, w), v(54.0, 54.0, 1.0, w), v(10.0, 54.0, 1.0, w)]));
+        let t = Target::from_regs(6, 64 * 4 / 8, 0);
+        let mut vram = vec![0u8; 1 << 20];
+        render(&s, &mut vram, &t);
+        let at = |x: usize, y: usize| u32::from_le_bytes(vram[y * 256 + x * 4..y * 256 + x * 4 + 4].try_into().unwrap());
+        let half = at(20, 20) & 0xFF;
+        for (x, y) in [(31, 31), (32, 32), (31, 32), (32, 31), (32, 20), (20, 32), (40, 23)] {
+            assert_eq!(at(x, y) & 0xFF, half, "({x}, {y})");
+        }
+        assert_eq!(half, 0x80);
+    }
+
+    #[test]
+    fn translucent_layers_blend_back_to_front() {
+        let mut s = scene(32, 32);
+        s.background = [0.0, 0.0, 0.0, 1.0];
+        let full = |z: f32, c| Tri([v(-1.0, -1.0, z, c), v(100.0, -1.0, z, c), v(-1.0, 100.0, z, c)]);
+        // given nearest first: the sort must still draw red (nearer, z 2) over green (z 1)
+        s.translucent.push(full(2.0, [1.0, 0.0, 0.0, 0.5]));
+        s.translucent.push(full(1.0, [0.0, 1.0, 0.0, 0.5]));
+        let t = Target::from_regs(6, 32 * 4 / 8, 0);
+        let mut vram = vec![0u8; 1 << 20];
+        render(&s, &mut vram, &t);
+        let p = u32::from_le_bytes(vram[0..4].try_into().unwrap());
+        // green over black = (0, .5, 0); red over that = (.5, .25, 0)
+        assert_eq!((p >> 16 & 0xFF, p >> 8 & 0xFF, p & 0xFF), (0x80, 0x40, 0));
+    }
+
+    #[test]
+    fn packed_rgb888_is_three_bytes_blue_first() {
+        let mut s = scene(4, 1);
+        s.background = [1.0, 0.5, 0.0, 1.0];
+        let t = Target::from_regs(4, 0xF0, 0);
+        let mut vram = vec![0u8; 1 << 20];
+        render(&s, &mut vram, &t);
+        assert_eq!(&vram[0..6], &[0x00, 0x80, 0xFF, 0x00, 0x80, 0xFF]);
+        assert_eq!(t.stride, 1920);
+    }
+}
