@@ -21,6 +21,9 @@ pub const MASK_END: u32 = 0x005F_6938;
 /// Status bits raised by the display's raster events (hypotheses, see above).
 pub const IST_RASTER_BOTTOM: u32 = 1 << 3;
 pub const IST_RASTER_TOP: u32 = 1 << 4;
+/// The end of a channel-2 DMA (**hypothesis**, determined by testing on a title: the last bit its level-6 mask
+/// enables that fits; see `bus::CH2_DMA_START`).
+pub const IST_CH2_DMA_END: u32 = 1 << 19;
 
 /// The IRL level each mask group drives (hypothesis, see above).
 const LEVELS: [u32; 3] = [2, 4, 6];

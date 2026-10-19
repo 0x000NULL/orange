@@ -23,6 +23,10 @@ pub const VRAM_SIZE: usize = 8 << 20;
 /// titles use lies in 00800000h-009FFFFFh).
 pub const ARAM_BASE: u32 = 0x0080_0000;
 pub const ARAM_SIZE: usize = 2 << 20;
+/// Holly's channel-2 DMA registers (determined by testing; `Machine::ch2_dma`).
+pub const CH2_DMA_DEST: u32 = 0x005F_6800;
+pub const CH2_DMA_LEN: u32 = 0x005F_6804;
+pub const CH2_DMA_START: u32 = 0x005F_6808;
 
 /// SCIF (manual table 16.2): the transmit FIFO data register and the status register.
 pub const SCFTDR2: u32 = 0xFFE8_000C;
@@ -274,6 +278,10 @@ impl Machine {
                 self.update_irl();
             }
             crate::maple::MDSTAR => self.mdstar = v & 0x1FFF_FFE0,
+            CH2_DMA_START if v & 1 != 0 => {
+                self.log_access(a, Some(v));
+                self.ch2_dma();
+            }
             crate::maple::MDST => {
                 if v & 1 != 0 {
                     let mut m = std::mem::take(&mut self.maple);
@@ -368,6 +376,30 @@ impl Machine {
         self.onchip.refresh();
     }
 
+    /// Holly's channel-2 DMA: the SH-4 DMAC's channel 2 (set for an external request) feeds the
+    /// destination Holly holds. **Determined by testing (2026-10-19), meanings hypothesised:** a title sets
+    /// SAR2 (the source), DMATCR2 and CHCR2, then writes 005F6800h (the destination: 10000000h,
+    /// the TA's input), 005F6804h (the length in bytes) and 005F6808h = 1, and polls 6808h. Ours:
+    /// the whole transfer at once in 32-byte units, SAR2 advanced, DMATCR2 = 0, CHCR2.TE set,
+    /// 6808h back to 0, and Holly status bit 19 raised (`holly::IST_CH2_DMA_END`).
+    fn ch2_dma(&mut self) {
+        let dst = self.regs.get(&CH2_DMA_DEST).copied().unwrap_or(0);
+        let len = self.regs.get(&CH2_DMA_LEN).copied().unwrap_or(0) & !31;
+        let src = self.onchip.dmac.ch[2].sar;
+        for i in (0..len).step_by(4) {
+            let w = self.read32(src.wrapping_add(i));
+            self.write32(dst.wrapping_add(i), w);
+        }
+        let c = &mut self.onchip.dmac.ch[2];
+        c.sar = src.wrapping_add(len);
+        c.dmatcr = 0;
+        c.chcr |= 2;
+        self.regs.insert(CH2_DMA_START, 0);
+        self.onchip.refresh();
+        self.holly.raise(crate::holly::IST_CH2_DMA_END);
+        self.update_irl();
+    }
+
     /// Copies bytes into memory at a CPU address (loaders; RAM, VRAM, ROM and flash only).
     pub fn load(&mut self, addr: u32, data: &[u8]) {
         for (i, &b) in data.iter().enumerate() {
@@ -450,6 +482,25 @@ impl Bus for Machine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ch2_dma_feeds_the_ta_and_raises_bit_19() {
+        // as RE:CV does it (observed): SAR2, then 6800h/6804h/6808h
+        let mut m = Machine::new();
+        let packets = [0x8000_0000u32, 0, 0x0080_0400, 0, !0, !0, !0, !0, 0, 0, 0x0080_0400, 0, !0, !0, !0, !0];
+        for (i, w) in packets.iter().enumerate() {
+            m.write32(0x8C00_2000 + 4 * i as u32, *w);
+        }
+        m.write32(0xFFA0_0020, 0x0C00_2000);
+        m.write32(0xA05F_6800, 0x1000_0000);
+        m.write32(0xA05F_6804, 64);
+        m.write32(0xA05F_6808, 1);
+        assert_eq!(m.pvr.ta.packets.len(), 2);
+        assert_eq!(m.read32(0xA05F_6808), 0, "done");
+        assert_eq!(m.onchip.dmac.ch[2].sar, 0x0C00_2040);
+        // list 0 ended (bit 7) and the DMA ended (bit 19)
+        assert_eq!(m.read32(0xA05F_6900) & (1 << 19 | 1 << 7), 1 << 19 | 1 << 7);
+    }
 
     #[test]
     fn ram_mirrors_through_p1_p2_and_area_3() {
