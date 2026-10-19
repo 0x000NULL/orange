@@ -205,6 +205,13 @@ pub const SYSINFO_AREA: u32 = 0x8C00_0068;
 /// flash at 1A05Eh directly and Crazy Taxi reads the word at 8C000070h (the block's offset 8), so
 /// the block is placed to make them the same field. Not from any dump (CLEAN-ROOM).
 pub const FACTORY_SYSINFO_AT: u32 = 0x1A056;
+
+/// The 12 bytes MvC2 compares with the start of the flash partition FLASHROM INFO gives it.
+/// **Observed** from MvC2's compare at 8C18B0B8h, 12 runs, one byte each
+/// (`scripts/observe-flash-header.sh`); not from any dump, disassembly or reading of the title's
+/// data (CLEAN-ROOM). Not yet written into the synthesized flash: with it alone MvC2's check still
+/// fails at a later step, and a header over erased data could mislead other titles (PROGRESS).
+pub const PARTITION_HEADER: [u8; 12] = [0x4B, 0x41, 0x54, 0x41, 0x4E, 0x41, 0x5F, 0x46, 0x4C, 0x41, 0x53, 0x48];
 /// The factory block's contents: FFh except the field at offset 8, "00" (3030h). **Candidate value,
 /// determined by testing:** a title compares the word at 8C000070h with 3030h and, if different,
 /// drives a hardware block at A30100C0h that a retail console does not answer. Not from any dump.
