@@ -1,5 +1,6 @@
 //! Orange's Dreamcast: the machine without a GPU dependency.
 
+pub mod aica;
 pub mod boot;
 pub mod bus;
 pub mod disc;
@@ -14,6 +15,8 @@ use std::path::Path;
 
 /// SH-4 instructions per NTSC field: 200 MHz / 59.94 Hz, at one instruction a cycle until M1's costs.
 pub const CYCLES_PER_FIELD: u64 = 3_336_670;
+/// The AICA's ARM is run in slices of this many SH-4 cycles (ours).
+const AICA_SLICE: u64 = 2048;
 
 /// Our programs' mailbox (tests/roms/common): magic `OTTY`, then a heartbeat, a status and a count.
 pub const MAILBOX: u32 = 0x8CFF_0000;
@@ -141,6 +144,9 @@ impl Dreamcast {
                     self.bus.update_irl();
                 }
                 next_ev += 1;
+            }
+            if self.cpu.cycles >= self.bus.aica.cycles * aica::CLOCK_DIVIDER + AICA_SLICE {
+                self.bus.aica.run_to(&mut self.bus.aram, self.cpu.cycles);
             }
             if self.cpu.cycles >= self.bus.onchip.next_event {
                 self.bus.onchip.now = self.cpu.cycles;

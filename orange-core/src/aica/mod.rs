@@ -1,0 +1,255 @@
+//! The AICA (M2 part: its ARM running the titles' uploaded drivers; the channels, the DSP and
+//! sound output are M5).
+//!
+//! **Observed from the exit titles (2026-10-18), meanings held as hypotheses until a driver shows
+//! otherwise:**
+//! - RE:CV uploads its driver to sound RAM 00800000h by G2 DMA, writes 0 to 00702C00h, then waits
+//!   for the word at 008000F8h to become 43455845h (held in r12 at its compare). **Hypothesis:**
+//!   00702C00h bit 0 holds the ARM in reset; the HLE boot leaves it held (the brief: "the AICA
+//!   stopped"), and a write with bit 0 clear starts it at address 0, the start of sound RAM.
+//! - The ARM sees sound RAM from address 0 (the driver's vector table is the first bytes uploaded).
+//!   Everything else it touches goes to `other` and is logged, for the driver to show its map.
+//! - The ARM's clock: **provisional** 1/8 of the SH-4's (no allowed source read gives it yet).
+//!
+//! The SH-4's view of the register area (00700000h-00707FFFh) is a plain register file.
+
+pub mod arm;
+
+use std::collections::BTreeMap;
+
+pub const REG_BASE: u32 = 0x0070_0000;
+pub const REG_SIZE: u32 = 0x8000;
+/// Bit 0: the ARM held in reset (hypothesis, above).
+pub const ARM_RESET: u32 = 0x0070_2C00;
+/// SH-4 cycles per ARM cycle (provisional).
+pub const CLOCK_DIVIDER: u64 = 8;
+
+/// One address's accesses, for the notes.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Access {
+    pub reads: u64,
+    pub writes: u64,
+    pub last: u32,
+    /// The ARM PC of the first access.
+    pub first_pc: u32,
+}
+
+#[derive(Clone, Debug)]
+pub struct Aica {
+    pub arm: arm::Cpu,
+    /// The ARM runs (00702C00h bit 0 clear).
+    pub running: bool,
+    /// The SH-4 side's register file, by word.
+    regs: BTreeMap<u32, u32>,
+    /// What the ARM touched outside sound RAM, by address (its own register file).
+    pub other: BTreeMap<u32, Access>,
+    /// ARM cycles run so far.
+    pub cycles: u64,
+}
+
+impl Default for Aica {
+    fn default() -> Self {
+        Aica { arm: arm::Cpu::with_arch(arm::Arch::V3), running: false, regs: BTreeMap::new(), other: BTreeMap::new(), cycles: 0 }
+    }
+}
+
+impl Aica {
+    pub fn owns(a: u32) -> bool {
+        (REG_BASE..REG_BASE + REG_SIZE).contains(&a)
+    }
+
+    pub fn read(&self, a: u32) -> u32 {
+        self.regs.get(&(a & !3)).copied().unwrap_or(0)
+    }
+
+    pub fn write(&mut self, a: u32, v: u32) {
+        self.regs.insert(a & !3, v);
+        if a & !3 == ARM_RESET {
+            let run = v & 1 == 0;
+            if run && !self.running {
+                self.arm = arm::Cpu::with_arch(arm::Arch::V3);
+                self.arm.reset(&NullBus);
+            }
+            self.running = run;
+        }
+    }
+
+    /// Runs the ARM until it has caught up with `sh4_cycles` (in SH-4 cycles).
+    pub fn run_to(&mut self, aram: &mut [u8], sh4_cycles: u64) {
+        let target = sh4_cycles / CLOCK_DIVIDER;
+        if !self.running {
+            self.cycles = target;
+            return;
+        }
+        let mut cpu = std::mem::take(&mut self.arm);
+        let mut bus = ArmBus { aram, other: &mut self.other, now: self.cycles, pc: 0 };
+        while bus.now < target {
+            bus.pc = cpu.pc();
+            let before = bus.now;
+            cpu.step(&mut bus);
+            if bus.now == before {
+                bus.now += 1;
+            }
+        }
+        self.cycles = bus.now;
+        self.arm = cpu;
+    }
+}
+
+/// The ARM's view: sound RAM from 0 (mirrored every 2 MB below 00800000h); the rest logged.
+struct ArmBus<'a> {
+    aram: &'a mut [u8],
+    other: &'a mut BTreeMap<u32, Access>,
+    now: u64,
+    pc: u32,
+}
+
+impl ArmBus<'_> {
+    fn ram(&self, a: u32) -> Option<usize> {
+        (a < 0x0080_0000).then_some(a as usize & (self.aram.len() - 1))
+    }
+
+    fn other(&mut self, a: u32, w: Option<u32>) -> u32 {
+        let pc = self.pc;
+        let e = self.other.entry(a).or_insert(Access { first_pc: pc, ..Default::default() });
+        match w {
+            Some(v) => {
+                e.writes += 1;
+                e.last = v;
+                0
+            }
+            None => {
+                e.reads += 1;
+                e.last
+            }
+        }
+    }
+
+    fn load(&mut self, a: u32, n: usize) -> u32 {
+        self.now += 1;
+        match self.ram(a) {
+            Some(o) => (0..n).fold(0, |v, i| v | (self.aram[(o + i) & (self.aram.len() - 1)] as u32) << (8 * i)),
+            None => self.other(a, None),
+        }
+    }
+
+    fn store(&mut self, a: u32, v: u32, n: usize) {
+        self.now += 1;
+        match self.ram(a) {
+            Some(o) => {
+                let len = self.aram.len();
+                for i in 0..n {
+                    self.aram[(o + i) & (len - 1)] = (v >> (8 * i)) as u8;
+                }
+            }
+            None => {
+                self.other(a, Some(v));
+            }
+        }
+    }
+}
+
+impl arm::Bus for ArmBus<'_> {
+    fn read8(&mut self, a: u32, _: arm::Access) -> u8 {
+        self.load(a, 1) as u8
+    }
+    fn read16(&mut self, a: u32, _: arm::Access) -> u16 {
+        self.load(a & !1, 2) as u16
+    }
+    fn read32(&mut self, a: u32, _: arm::Access) -> u32 {
+        self.load(a & !3, 4)
+    }
+    fn write8(&mut self, a: u32, v: u8, _: arm::Access) {
+        self.store(a, v as u32, 1)
+    }
+    fn write16(&mut self, a: u32, v: u16, _: arm::Access) {
+        self.store(a & !1, v as u32, 2)
+    }
+    fn write32(&mut self, a: u32, v: u32, _: arm::Access) {
+        self.store(a & !3, v, 4)
+    }
+    fn fetch16(&mut self, a: u32, _: arm::Access) -> u16 {
+        self.load(a & !1, 2) as u16
+    }
+    fn fetch32(&mut self, a: u32, _: arm::Access) -> u32 {
+        self.load(a & !3, 4)
+    }
+    fn idle(&mut self, cycles: u32) {
+        self.now += cycles as u64;
+    }
+    fn irq_pending(&self) -> bool {
+        false
+    }
+    fn now(&self) -> u64 {
+        self.now
+    }
+}
+
+/// For `Cpu::reset`, which only asks for the vector base.
+struct NullBus;
+
+impl arm::Bus for NullBus {
+    fn read8(&mut self, _: u32, _: arm::Access) -> u8 {
+        0
+    }
+    fn read16(&mut self, _: u32, _: arm::Access) -> u16 {
+        0
+    }
+    fn read32(&mut self, _: u32, _: arm::Access) -> u32 {
+        0
+    }
+    fn write8(&mut self, _: u32, _: u8, _: arm::Access) {}
+    fn write16(&mut self, _: u32, _: u16, _: arm::Access) {}
+    fn write32(&mut self, _: u32, _: u32, _: arm::Access) {}
+    fn fetch16(&mut self, _: u32, _: arm::Access) -> u16 {
+        0
+    }
+    fn fetch32(&mut self, _: u32, _: arm::Access) -> u32 {
+        0
+    }
+    fn idle(&mut self, _: u32) {}
+    fn irq_pending(&self) -> bool {
+        false
+    }
+    fn now(&self) -> u64 {
+        0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn arm_words(aram: &mut [u8], words: &[u32]) {
+        for (i, w) in words.iter().enumerate() {
+            aram[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
+        }
+    }
+
+    #[test]
+    fn the_arm_starts_at_zero_when_reset_is_released() {
+        // mov r0, #F8h; ldr r1, =43455845h (pc-relative); str r1, [r0]; b .
+        let mut aram = vec![0u8; 2 << 20];
+        arm_words(&mut aram, &[0xE3A0_00F8, 0xE59F_1008, 0xE580_1000, 0xEAFF_FFFE, 0, 0x4345_5845]);
+        let mut a = Aica::default();
+        a.run_to(&mut aram, 8000);
+        assert_eq!(&aram[0xF8..0xFC], &[0; 4], "held in reset at boot");
+        a.write(ARM_RESET, 0);
+        a.run_to(&mut aram, 16000);
+        assert_eq!(u32::from_le_bytes(aram[0xF8..0xFC].try_into().unwrap()), 0x4345_5845);
+    }
+
+    #[test]
+    fn v3_has_no_halfword_transfers_bx_or_long_multiplies() {
+        // each of these takes the Undefined trap: the vector at 4 branches to itself
+        for op in [0xE1D0_00B0u32 /* ldrh r0, [r0] */, 0xE12F_FF10 /* bx r0 */, 0xE081_0392 /* umull */] {
+            let mut aram = vec![0u8; 2 << 20];
+            // reset: b 8; undefined: b .; 8: the op
+            arm_words(&mut aram, &[0xEA00_0000, 0xEAFF_FFFE, op, 0xEAFF_FFFE]);
+            let mut a = Aica::default();
+            a.write(ARM_RESET, 0);
+            a.run_to(&mut aram, 800);
+            assert_eq!(a.arm.pc(), 4, "{op:08X}");
+        }
+    }
+}

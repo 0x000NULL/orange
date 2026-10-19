@@ -142,6 +142,11 @@ fn main() -> ExitCode {
         for l in &dc.bus.maple.log {
             eprintln!("{l}");
         }
+        let a = &dc.bus.aica;
+        eprintln!("aica: running {} arm pc {:08X} instructions {} cycles {}", a.running, a.arm.pc(), a.arm.instr_count, a.cycles);
+        for (addr, e) in &a.other {
+            eprintln!("aica arm {addr:08X} r {} w {} last {:08X} first pc {:08X}", e.reads, e.writes, e.last, e.first_pc);
+        }
         eprintln!("mailbox: {:?}", dc.mailbox());
         let ex: Vec<String> = dc.cpu.exc_log.iter().map(|(c, spc)| format!("{c:03X}@{spc:08X}")).collect();
         eprintln!("exceptions (first {}): {}", ex.len(), ex.join(" "));

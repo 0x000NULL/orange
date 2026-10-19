@@ -39,6 +39,8 @@ pub struct Machine {
     pub aram: Vec<u8>,
     /// The G2 bus DMA (observed; holly/g2dma.rs).
     pub g2dma: crate::holly::g2dma::G2Dma,
+    /// The AICA: its register file and its ARM (aica/).
+    pub aica: crate::aica::Aica,
     /// Bytes sent through the SCIF: our programs' TTY.
     pub serial: Vec<u8>,
     /// TMU, INTC, RTC, DMAC and the other P4 modules.
@@ -112,6 +114,7 @@ impl Machine {
             vram: vec![0; VRAM_SIZE],
             aram: vec![0; ARAM_SIZE],
             g2dma: Default::default(),
+            aica: Default::default(),
             serial: Vec::new(),
             onchip: OnChip::default(),
             pvr: Pvr::default(),
@@ -196,6 +199,10 @@ impl Machine {
             }
             crate::maple::MDSTAR => self.mdstar,
             crate::maple::MDST => 0, // the DMA has always finished
+            a if crate::aica::Aica::owns(a) => {
+                self.log_access(a, None);
+                self.aica.read(a)
+            }
             a if crate::holly::g2dma::G2Dma::owns(a) => {
                 self.log_access(a, None);
                 self.g2dma.read(a)
@@ -242,6 +249,10 @@ impl Machine {
                     m.dma(self, self.mdstar);
                     self.maple = m;
                 }
+            }
+            a if crate::aica::Aica::owns(a) => {
+                self.log_access(a, Some(v));
+                self.aica.write(a, v);
             }
             a if crate::holly::g2dma::G2Dma::owns(a) => {
                 self.log_access(a, Some(v));
