@@ -53,6 +53,8 @@ pub struct PcRing {
     pub freeze_on_exception: bool,
     /// With `freeze_on_exception`, only an exception with this code (`--pcs-exc=CODE`).
     pub exception_code: Option<u32>,
+    /// Freeze when the PC enters [lo, hi] from outside it, from this field on (`--pcs-enter`).
+    pub freeze_enter: Option<(u32, u32, u64)>,
     /// Instructions run since the watched access (the ring freezes `AFTER_HIT` later).
     pub after_hit: u32,
 }
@@ -150,7 +152,12 @@ impl Dreamcast {
                 if self.bus.watch_hit.is_some() {
                     r.after_hit += 1;
                 }
+                let entered = r.freeze_enter.is_some_and(|(lo, hi, from)| {
+                    let inside = |pc: u32| (lo..=hi).contains(&pc);
+                    self.field >= from && inside(self.cpu.pc) && !inside(self.cpu.cur_pc)
+                });
                 if self.cpu.pc & 0x1FFF_FFFF < 0x0020_0000
+                    || entered
                     || r.after_hit > PcRing::AFTER_HIT
                     || (r.freeze_on_exception && self.cpu.exc_log.iter().any(|&(code, _)| r.exception_code.is_none_or(|c| c == code)))
                 {

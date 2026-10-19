@@ -17,6 +17,7 @@ fn main() -> ExitCode {
     let mut pcs_full = false;
     let mut pcs_exc = false;
     let mut pcs_code = None;
+    let mut pcs_enter: Option<(u32, u32, u64)> = None;
     let mut watch: Option<(u32, u32)> = None;
     let mut watch_skip = 0u64;
     let mut watch_w = false;
@@ -52,6 +53,18 @@ fn main() -> ExitCode {
                     pcs_code = Some(c);
                 }
                 Err(_) => return usage("--pcs-exc=CODE needs a hex exception code"),
+            },
+            "--pcs-enter" => match args.next().and_then(|v| {
+                let (range, from) = v.split_once('@').map_or((v.as_str(), "0"), |(r, f)| (r, f));
+                let (lo, hi) = parse_range(range)?;
+                Some((lo, hi, from.parse::<u64>().ok()?))
+            }) {
+                Some(e) => {
+                    pcs = true;
+                    pcs_full = true;
+                    pcs_enter = Some(e);
+                }
+                None => return usage("--pcs-enter needs LO-HI[@FIELD] (hex PCs; from that field on)"),
             },
             "--pcs-full" => {
                 pcs = true;
@@ -127,7 +140,12 @@ fn main() -> ExitCode {
     dc.regs_at = regs_at.map(|pc| (pc, Vec::new()));
     dc.render_hook = Some(Box::new(orange_sw::render_job));
     if pcs {
-        dc.pc_ring = Some(orange_core::PcRing { freeze_on_exception: pcs_exc, exception_code: pcs_code, ..Default::default() });
+        dc.pc_ring = Some(orange_core::PcRing {
+            freeze_on_exception: pcs_exc,
+            exception_code: pcs_code,
+            freeze_enter: pcs_enter,
+            ..Default::default()
+        });
     }
     if watch.is_some() {
         dc.bus.watch = watch;
