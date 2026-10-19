@@ -47,6 +47,8 @@ pub struct Aica {
     pub cycles: u64,
     /// What happened to the ARM and sound RAM, in order (the first 64 notes), for the notes.
     pub log: Vec<String>,
+    /// Writes into sound RAM by the SH-4 or its DMAC (not G2 DMA), for the timeline.
+    pub cpu_writes: u64,
 }
 
 /// At most this many addresses in `other` (a runaway ARM would otherwise log every fetch).
@@ -61,6 +63,7 @@ impl Default for Aica {
             other: BTreeMap::new(),
             cycles: 0,
             log: Vec::new(),
+            cpu_writes: 0,
         }
     }
 }

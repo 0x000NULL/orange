@@ -498,7 +498,14 @@ macro_rules! access {
                     }
                 }
                 Target::Vram(o) => put(&mut self.vram, o),
-                Target::Aram(o) => put(&mut self.aram, o),
+                Target::Aram(o) => {
+                    put(&mut self.aram, o);
+                    // CPU (and DMAC) writes into sound RAM, for the AICA timeline
+                    if self.aica.cpu_writes == 0 {
+                        self.aica.note(format!("cycle {} first CPU write into sound RAM at {:08X}", self.onchip.now, ARAM_BASE + o as u32));
+                    }
+                    self.aica.cpu_writes += 1;
+                }
                 Target::Rom(_) => self.rom_writes += 1,
                 // Flash writes go through the FLASHROM syscall (M4 models the chip's commands).
                 Target::Flash(_) => self.unmodelled += 1,

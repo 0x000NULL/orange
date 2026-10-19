@@ -182,7 +182,14 @@ fn main() -> ExitCode {
             eprintln!("{l}");
         }
         let a = &dc.bus.aica;
-        eprintln!("aica: running {} arm pc {:08X} instructions {} cycles {}", a.running, a.arm.pc(), a.arm.instr_count, a.cycles);
+        eprintln!(
+            "aica: running {} arm pc {:08X} instructions {} cycles {} cpu writes into sound RAM {}",
+            a.running,
+            a.arm.pc(),
+            a.arm.instr_count,
+            a.cycles,
+            a.cpu_writes
+        );
         for l in &a.log {
             eprintln!("aica: {l}");
         }
