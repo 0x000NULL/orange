@@ -17,6 +17,7 @@ fn main() -> ExitCode {
     let mut pcs_full = false;
     let mut pcs_exc = false;
     let mut watch: Option<(u32, u32)> = None;
+    let mut watch_skip = 0u64;
     let mut peeks: Vec<u32> = Vec::new();
     let mut shot: Option<PathBuf> = None;
     while let Some(a) = args.next() {
@@ -46,12 +47,16 @@ fn main() -> ExitCode {
                 Some(a) => peeks.push(a),
                 None => return usage("--peek needs a hex address"),
             },
-            "--watch" => match args.next().and_then(|v| parse_range(&v)) {
-                Some(r) => {
+            "--watch" => match args.next().and_then(|v| {
+                let (range, n) = v.split_once('@').map_or((v.as_str(), "0"), |(r, n)| (r, n));
+                Some((parse_range(range)?, n.parse::<u64>().ok()?))
+            }) {
+                Some((r, n)) => {
                     watch = Some(r);
+                    watch_skip = n;
                     pcs = true;
                 }
-                None => return usage("--watch needs LO-HI (hex physical addresses)"),
+                None => return usage("--watch needs LO-HI[@N] (hex physical addresses; skip N accesses)"),
             },
             "--shot" => match args.next() {
                 Some(p) => shot = Some(PathBuf::from(p)),
@@ -77,6 +82,7 @@ fn main() -> ExitCode {
     }
     if watch.is_some() {
         dc.bus.watch = watch;
+        dc.bus.watch_skip = watch_skip;
         dc.bus.access_log.get_or_insert_with(Default::default);
     }
     if regs {

@@ -19,6 +19,10 @@ pub const RAM_SIZE: usize = 16 << 20;
 pub const ROM_SIZE: usize = 2 << 20;
 pub const FLASH_SIZE: usize = 256 << 10;
 pub const VRAM_SIZE: usize = 8 << 20;
+/// Sound RAM: 2 MB (Comstedt's hardware page) at 00800000h (inferred: every G2 DMA destination the
+/// titles use lies in 00800000h-009FFFFFh).
+pub const ARAM_BASE: u32 = 0x0080_0000;
+pub const ARAM_SIZE: usize = 2 << 20;
 
 /// SCIF (manual table 16.2): the transmit FIFO data register and the status register.
 pub const SCFTDR2: u32 = 0xFFE8_000C;
@@ -32,6 +36,9 @@ pub struct Machine {
     pub rom: Vec<u8>,
     pub flash: Vec<u8>,
     pub vram: Vec<u8>,
+    pub aram: Vec<u8>,
+    /// The G2 bus DMA (observed; holly/g2dma.rs).
+    pub g2dma: crate::holly::g2dma::G2Dma,
     /// Bytes sent through the SCIF: our programs' TTY.
     pub serial: Vec<u8>,
     /// TMU, INTC, RTC, DMAC and the other P4 modules.
@@ -53,6 +60,8 @@ pub struct Machine {
     /// `watch_hit` as (address, written value or None for a read).
     pub watch: Option<(u32, u32)>,
     pub watch_hit: Option<(u32, Option<u32>)>,
+    /// Accesses in `watch` to let pass before `watch_hit` is taken.
+    pub watch_skip: u64,
     /// Writes into RAM inside `watch` as (PC, address, value), the first 256 (diagnostics).
     pub watch_writes: Vec<(u32, u32, u32)>,
     /// The instruction being run, kept up to date only while `watch` is set.
@@ -79,6 +88,7 @@ enum Target {
     Rom(usize),
     Flash(usize),
     Vram(usize),
+    Aram(usize),
     /// A P4 / area 7 register, by its P4 address.
     P4(u32),
     /// Anything else, by physical address.
@@ -92,6 +102,8 @@ impl Machine {
             rom: vec![0; ROM_SIZE],
             flash: vec![0xFF; FLASH_SIZE],
             vram: vec![0; VRAM_SIZE],
+            aram: vec![0; ARAM_SIZE],
+            g2dma: Default::default(),
             serial: Vec::new(),
             onchip: OnChip::default(),
             pvr: Pvr::default(),
@@ -102,6 +114,7 @@ impl Machine {
             access_log: None,
             watch: None,
             watch_hit: None,
+            watch_skip: 0,
             watch_writes: Vec::new(),
             watch_pc: 0,
         }
@@ -121,7 +134,11 @@ impl Machine {
             && (lo..=hi).contains(&a)
             && self.watch_hit.is_none()
         {
-            self.watch_hit = Some((a, write));
+            if self.watch_skip == 0 {
+                self.watch_hit = Some((a, write));
+            } else {
+                self.watch_skip -= 1;
+            }
         }
         let Some(log) = self.access_log.as_mut() else { return };
         let key = if a >> 26 == 4 { a & 0xFF00_0000 } else { a };
@@ -145,6 +162,7 @@ impl Machine {
         match p >> 26 {
             0 if (p as usize) < ROM_SIZE => Target::Rom(p as usize),
             0 if ((p as usize) - ROM_SIZE) < FLASH_SIZE => Target::Flash(p as usize - ROM_SIZE),
+            0 if (ARAM_BASE..ARAM_BASE + ARAM_SIZE as u32).contains(&p) => Target::Aram((p - ARAM_BASE) as usize),
             // Address bit 24 picks the 32-bit interface; `vram` is stored in its order (pvr.rs).
             1 if p & 0x0100_0000 != 0 => Target::Vram((p as usize) & (VRAM_SIZE - 1)),
             1 => Target::Vram(pvr::vram64_to_32((p as usize) & (VRAM_SIZE - 1))),
@@ -162,6 +180,10 @@ impl Machine {
             a if Holly::owns(a) => {
                 self.log_access(a, None);
                 self.holly.read(a)
+            }
+            a if crate::holly::g2dma::G2Dma::owns(a) => {
+                self.log_access(a, None);
+                self.g2dma.read(a)
             }
             pvr::SPG_STATUS => {
                 self.log_access(a, None);
@@ -197,6 +219,15 @@ impl Machine {
                 self.log_access(a, Some(v));
                 self.holly.write(a, v);
                 self.update_irl();
+            }
+            a if crate::holly::g2dma::G2Dma::owns(a) => {
+                self.log_access(a, Some(v));
+                if let Some((g2, sys, len)) = self.g2dma.write(a, v) {
+                    for i in (0..len).step_by(4) {
+                        let w = self.read32(sys.wrapping_add(i));
+                        self.write32(g2.wrapping_add(i), w);
+                    }
+                }
             }
             0x005F_8000..=0x005F_9FFF => {
                 self.log_access(a, Some(v));
@@ -265,6 +296,7 @@ impl Machine {
             match Self::decode(a) {
                 Target::Ram(o) => self.ram[o] = b,
                 Target::Vram(o) => self.vram[o] = b,
+                Target::Aram(o) => self.aram[o] = b,
                 Target::Rom(o) => self.rom[o] = b,
                 Target::Flash(o) => self.flash[o] = b,
                 _ => panic!("load into unmapped address {a:08X}"),
@@ -294,6 +326,7 @@ macro_rules! access {
                 Target::Rom(o) => get(&self.rom, o),
                 Target::Flash(o) => get(&self.flash, o),
                 Target::Vram(o) => get(&self.vram, o),
+                Target::Aram(o) => get(&self.aram, o),
                 Target::P4(a) => self.reg_read(a) as $t,
                 Target::Other(p) => self.reg_read(p) as $t,
             }
@@ -312,6 +345,7 @@ macro_rules! access {
                     }
                 }
                 Target::Vram(o) => put(&mut self.vram, o),
+                Target::Aram(o) => put(&mut self.aram, o),
                 Target::Rom(_) => self.rom_writes += 1,
                 // Flash writes go through the FLASHROM syscall (M4 models the chip's commands).
                 Target::Flash(_) => self.unmodelled += 1,

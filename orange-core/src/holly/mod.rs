@@ -12,6 +12,8 @@
 //!   "which optionally causes an interrupt". **Hypothesis:** bit 3 of 6900h is the bottom line's event
 //!   (the licence code waits for it once per frame; Soulcalibur unmasks it), bit 4 the top line's.
 
+pub mod g2dma;
+
 pub const STATUS_BASE: u32 = 0x005F_6900;
 pub const MASK_BASE: u32 = 0x005F_6910;
 pub const MASK_END: u32 = 0x005F_6938;
@@ -95,5 +97,23 @@ mod tests {
         assert_eq!(h.irl(), 6, "the higher level wins");
         h.write(STATUS_BASE, IST_RASTER_BOTTOM);
         assert_eq!((h.read(STATUS_BASE), h.irl()), (IST_RASTER_TOP, 4));
+    }
+
+    #[test]
+    fn soulcalibur_masks_give_level_6_for_the_bottom_raster_event() {
+        // Pins today's hypotheses (observed values from Soulcalibur, 2026-10-18) so a change to the
+        // level order or the bit's meaning is deliberate: 6920h = 0007F000h, 6930h = 002807ECh,
+        // 6938h = 0Eh, then the bottom raster event, then the handler's clear (writes 8).
+        let mut h = Holly::default();
+        h.write(0x005F_6920, 0x0007_F000);
+        h.write(0x005F_6930, 0x0028_07EC);
+        h.write(0x005F_6938, 0x0000_000E);
+        assert_eq!(h.irl(), 0);
+        h.raise(IST_RASTER_BOTTOM);
+        assert_eq!(h.irl(), 6, "INTEVT 320h");
+        h.write(STATUS_BASE, 8);
+        assert_eq!(h.irl(), 0);
+        h.raise(IST_RASTER_TOP);
+        assert_eq!(h.irl(), 0, "the top event is masked by these values");
     }
 }
