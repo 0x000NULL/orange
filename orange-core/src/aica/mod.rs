@@ -250,6 +250,22 @@ mod tests {
     }
 
     #[test]
+    fn power_on_holds_the_arm_in_reset() {
+        // the chosen default (CLEAN-ROOM): held until 00702C00h bit 0 is cleared
+        let mut aram = vec![0u8; 2 << 20];
+        let mut a = Aica::default();
+        assert!(!a.running);
+        a.run_to(&mut aram, 80_000);
+        assert_eq!(a.arm.instr_count, 0);
+        a.write(ARM_RESET, 1);
+        a.run_to(&mut aram, 160_000);
+        assert_eq!(a.arm.instr_count, 0, "bit 0 set keeps it held");
+        a.write(ARM_RESET, 0);
+        a.run_to(&mut aram, 240_000);
+        assert!(a.arm.instr_count > 0);
+    }
+
+    #[test]
     fn the_arm_starts_at_zero_when_reset_is_released() {
         // mov r0, #F8h; ldr r1, =43455845h (pc-relative); str r1, [r0]; b .
         let mut aram = vec![0u8; 2 << 20];
