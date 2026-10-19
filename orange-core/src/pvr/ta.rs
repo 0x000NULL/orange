@@ -6,8 +6,9 @@
 //!   initialisation and clears when it is done (ours: at once).
 //! - RE:CV's first packets: word 0 = 80000000h or 00000000h, word 2 = 00800400h, words 4-7 FFh.
 //!   **Hypothesis:** the top three bits of word 0 are the packet's kind, kind 0 ends a list, and
-//!   bits 26-24 name the list; the end of a list raises a Holly status bit, 7 + the list number
-//!   (Soulcalibur unmasks bits 7-10 of 6900h at level 6).
+//!   bits 26-24 name the list. Which Holly status bit a list end raises is **not known yet**: bit
+//!   7 + the list number was tried and RE:CV never cleared it (left pending it would keep a level-6
+//!   interrupt asserted), so nothing is raised until a title shows which bit it waits for.
 //!
 //! Every packet is kept in `packets` for the reference renderer to come.
 
@@ -22,7 +23,8 @@ pub struct Ta {
 }
 
 impl Ta {
-    /// Takes a word written into area 4. Returns the Holly status bits a completed packet raises.
+    /// Takes a word written into area 4. Returns the Holly status bits a completed packet raises
+    /// (none until the list-end bits are observed).
     pub fn write(&mut self, v: u32) -> u32 {
         self.pending.push(v);
         if self.pending.len() < 8 {
@@ -32,10 +34,6 @@ impl Ta {
         p.copy_from_slice(&self.pending);
         self.pending.clear();
         self.packets.push(p);
-        if p[0] >> 29 == 0 {
-            let list = (p[0] >> 24) & 7;
-            return 1 << (7 + list);
-        }
         0
     }
 
@@ -51,7 +49,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn re_cv_first_packets_end_list_0() {
+    fn re_cv_first_packets_are_collected() {
         // the words RE:CV sends (observed): a kind-4 packet, then a kind-0 one
         let mut ta = Ta::default();
         let words = [0x8000_0000, 0, 0x0080_0400, 0, !0, !0, !0, !0];
@@ -60,7 +58,7 @@ mod tests {
         let mut end = words;
         end[0] = 0;
         let raised: u32 = end.iter().map(|&w| ta.write(w)).sum();
-        assert_eq!(raised, 1 << 7);
+        assert_eq!(raised, 0, "no status bit until one is observed");
         assert_eq!(ta.packets.len(), 2);
     }
 }
