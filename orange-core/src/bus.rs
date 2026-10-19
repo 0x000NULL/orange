@@ -144,7 +144,8 @@ impl Machine {
         }
     }
 
-    fn log_access(&mut self, a: u32, write: Option<u32>) {
+    /// Takes `watch_hit` once the watched range has let `watch_skip` accesses pass.
+    fn watch_access(&mut self, a: u32, write: Option<u32>) {
         if let Some((lo, hi)) = self.watch
             && (lo..=hi).contains(&a)
             && self.watch_hit.is_none()
@@ -156,6 +157,10 @@ impl Machine {
                 self.watch_skip -= 1;
             }
         }
+    }
+
+    fn log_access(&mut self, a: u32, write: Option<u32>) {
+        self.watch_access(a, write);
         let Some(log) = self.access_log.as_mut() else { return };
         let key = if a >> 26 == 4 { a & 0xFF00_0000 } else { a };
         let e = log.entry(key).or_default();
@@ -390,6 +395,8 @@ macro_rules! access {
                         if (lo..=hi).contains(&p) && self.watch_writes.len() < 256 {
                             self.watch_writes.push((self.watch_pc, p, v as u32));
                         }
+                        // a RAM write is a hit too, so the PC ring freezes after it
+                        self.watch_access(p, Some(v as u32));
                     }
                 }
                 Target::Vram(o) => put(&mut self.vram, o),
