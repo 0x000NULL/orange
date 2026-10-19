@@ -1,0 +1,99 @@
+//! Holly's interrupt controller: three status registers and nine masks that drive the SH-4's IRL
+//! lines (SH7750 manual section 19: IRL3-0 as a priority level, INTEVT 200h + 20h x (15 - level)).
+//!
+//! **Everything here is observed or inferred from the exit titles (2026-10-18); no allowed source
+//! documents Holly's interrupt registers (CLEAN-ROOM).**
+//! - Status at 005F6900h, 6904h, 6908h; writing a 1 clears that bit (IP.BIN's licence code writes 8
+//!   after polling bit 3 of 6900h; Soulcalibur writes FFFFFFFFh to 6900h and 6908h at start-up).
+//! - Masks at 6910h-6918h, 6920h-6928h, 6930h-6938h: one group of three (one per status register)
+//!   per IRL level. Titles write all nine to 0 at start-up and then set 6920h, 6930h and 6938h.
+//!   **Hypothesis:** the groups are levels 2, 4 and 6 in address order.
+//! - The raster events: pvr.html (Comstedt) says the two lines in A05F80CCh raise a raster event
+//!   "which optionally causes an interrupt". **Hypothesis:** bit 3 of 6900h is the bottom line's event
+//!   (the licence code waits for it once per frame; Soulcalibur unmasks it), bit 4 the top line's.
+
+pub const STATUS_BASE: u32 = 0x005F_6900;
+pub const MASK_BASE: u32 = 0x005F_6910;
+pub const MASK_END: u32 = 0x005F_6938;
+
+/// Status bits raised by the display's raster events (hypotheses, see above).
+pub const IST_RASTER_BOTTOM: u32 = 1 << 3;
+pub const IST_RASTER_TOP: u32 = 1 << 4;
+
+/// The IRL level each mask group drives (hypothesis, see above).
+const LEVELS: [u32; 3] = [2, 4, 6];
+
+#[derive(Clone, Debug, Default)]
+pub struct Holly {
+    /// Normal, external and error status.
+    pub status: [u32; 3],
+    /// Masks by group (level) and status register.
+    pub mask: [[u32; 3]; 3],
+}
+
+impl Holly {
+    pub fn owns(a: u32) -> bool {
+        (STATUS_BASE..STATUS_BASE + 12).contains(&a) || (MASK_BASE..=MASK_END + 3).contains(&a)
+    }
+
+    pub fn read(&self, a: u32) -> u32 {
+        let a = a & !3;
+        if a < MASK_BASE {
+            return self.status[((a - STATUS_BASE) / 4) as usize];
+        }
+        let (g, r) = Self::mask_slot(a);
+        r.map_or(0, |r| self.mask[g][r])
+    }
+
+    pub fn write(&mut self, a: u32, v: u32) {
+        let a = a & !3;
+        if a < MASK_BASE {
+            self.status[((a - STATUS_BASE) / 4) as usize] &= !v;
+            return;
+        }
+        if let (g, Some(r)) = Self::mask_slot(a) {
+            self.mask[g][r] = v;
+        }
+    }
+
+    /// (group, status register) of a mask address; 691Ch, 692Ch are not masks.
+    fn mask_slot(a: u32) -> (usize, Option<usize>) {
+        let off = a - MASK_BASE;
+        let g = (off / 0x10) as usize;
+        let r = (off % 0x10 / 4) as usize;
+        (g.min(2), (r < 3).then_some(r))
+    }
+
+    pub fn raise(&mut self, bits: u32) {
+        self.status[0] |= bits;
+    }
+
+    /// The highest IRL level with a pending, unmasked source (0 = none).
+    pub fn irl(&self) -> u32 {
+        let mut level = 0;
+        for (g, lv) in LEVELS.iter().enumerate() {
+            if (0..3).any(|r| self.status[r] & self.mask[g][r] != 0) {
+                level = level.max(*lv);
+            }
+        }
+        level
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_clears_by_writing_ones_and_masks_pick_the_level() {
+        let mut h = Holly::default();
+        h.raise(IST_RASTER_BOTTOM | IST_RASTER_TOP);
+        assert_eq!(h.irl(), 0, "nothing unmasked");
+        h.write(0x005F_6930, IST_RASTER_BOTTOM);
+        assert_eq!(h.irl(), 6);
+        h.write(0x005F_6920, IST_RASTER_TOP);
+        assert_eq!(h.irl(), 6, "the higher level wins");
+        h.write(STATUS_BASE, IST_RASTER_BOTTOM);
+        assert_eq!((h.read(STATUS_BASE), h.irl()), (IST_RASTER_TOP, 4));
+    }
+}

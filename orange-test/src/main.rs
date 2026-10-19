@@ -15,6 +15,7 @@ fn main() -> ExitCode {
     let mut regs = false;
     let mut pcs = false;
     let mut pcs_full = false;
+    let mut pcs_exc = false;
     let mut watch: Option<(u32, u32)> = None;
     let mut peeks: Vec<u32> = Vec::new();
     let mut shot: Option<PathBuf> = None;
@@ -33,6 +34,10 @@ fn main() -> ExitCode {
             "--bench" => bench = true,
             "--regs" => regs = true,
             "--pcs" => pcs = true,
+            "--pcs-exc" => {
+                pcs = true;
+                pcs_exc = true;
+            }
             "--pcs-full" => {
                 pcs = true;
                 pcs_full = true;
@@ -68,7 +73,7 @@ fn main() -> ExitCode {
         eprintln!("IP.BIN: {:?} boot file {:?} areas {:?}", m.title, m.boot_file, m.areas);
     }
     if pcs {
-        dc.pc_ring = Some(Default::default());
+        dc.pc_ring = Some(orange_core::PcRing { freeze_on_exception: pcs_exc, ..Default::default() });
     }
     if watch.is_some() {
         dc.bus.watch = watch;

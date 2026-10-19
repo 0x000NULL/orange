@@ -38,6 +38,10 @@ const STUB_ROMFONT: u32 = STUBS + 8;
 const STUB_FLASHROM: u32 = STUBS + 16;
 const STUB_GDROM: u32 = STUBS + 24;
 const STUB_E0: u32 = STUBS + 32;
+/// An entry at the start of RAM that Soulcalibur calls through a pointer in its own boot file
+/// (8C246B60h holds 8C000000h; observed 2026-10-18): the boot leaves code there. No allowed source
+/// documents it. Ours logs the registers and returns, like the 8C0000E0h vector's.
+pub const ENTRY_8C000000: u32 = 0x8C00_0000;
 /// SYSINFO_ID's 8 bytes (ours: zero until M4 gives the console an id setting).
 const SYSINFO_ID: u32 = STUBS + 0x100;
 
@@ -55,6 +59,8 @@ pub struct Hle {
     pub calls: u64,
     /// The last GD-ROM request id handed out.
     pub gd_next_id: u32,
+    /// Each GD-ROM request's status until CHECK_COMMAND reports it.
+    pub gd_status: std::collections::HashMap<u32, i32>,
 }
 
 /// Loads IP.BIN and the boot file from the disc and sets the machine up to run IP.BIN's entry.
@@ -89,7 +95,7 @@ pub fn install(dc: &mut Dreamcast) {
         dc.bus.write8(SYSINFO_AREA + i, FACTORY_SYSINFO[i as usize]);
     }
     let stub = [HLE_TRAP, 0x000B, 0x0009, 0x0009]; // trap; RTS; NOP; (pad)
-    for at in [STUB_SYSINFO, STUB_ROMFONT, STUB_FLASHROM, STUB_GDROM, STUB_E0] {
+    for at in [STUB_SYSINFO, STUB_ROMFONT, STUB_FLASHROM, STUB_GDROM, STUB_E0, ENTRY_8C000000] {
         for (i, w) in stub.iter().enumerate() {
             dc.bus.write16(at + 2 * i as u32, *w);
         }
@@ -148,23 +154,36 @@ pub fn syscall(dc: &mut Dreamcast, pc: u32) {
             }
             (0, 10) => Some(0), // SECTOR_MODE
             (0, 0) => {
-                // SEND_COMMAND: r4 = the command code, r5 = its parameter block. Logged while the codes
-                // are being observed (none is documented in an allowed source); every request
-                // "completes" at once.
-                let p: Vec<String> = (0..4).map(|i| format!("{:08X}", dc.bus.read32(r[5].wrapping_add(4 * i)))).collect();
-                dc.hle.log.push(format!("GD cmd {} params @{:08X} [{}] pr {:08X}", r[4], r[5], p.join(" "), dc.cpu.pr));
+                // SEND_COMMAND: r4 = the command code, r5 = its parameter block. Every code and block
+                // is logged (none is documented in an allowed source). Code 17 reads sectors
+                // (determined by testing: [FAD, count, buffer, 0], FAD B06Eh = the high-density
+                // area's sector 16, the ISO9660 volume descriptor); the others "complete" at once.
+                let p: Vec<u32> = (0..4).map(|i| dc.bus.read32(r[5].wrapping_add(4 * i))).collect();
+                let ps: Vec<String> = p.iter().map(|v| format!("{v:08X}")).collect();
+                dc.hle.log.push(format!("GD cmd {} params @{:08X} [{}] pr {:08X}", r[4], r[5], ps.join(" "), dc.cpu.pr));
+                let status = match r[4] {
+                    17 => gd_read(dc, p[0], p[1], p[2]),
+                    _ => 2,
+                };
                 dc.hle.gd_next_id += 1;
+                dc.hle.gd_status.insert(dc.hle.gd_next_id, status);
                 Some(dc.hle.gd_next_id)
             }
             (0, 1) => {
-                // CHECK_COMMAND: completed (2), extended status zero
+                // CHECK_COMMAND (Comstedt): 0 no such request, 2 completed (0 if asked again),
+                // -1 failed; extended status zero.
                 for i in 0..4 {
                     dc.bus.write32(r[5].wrapping_add(4 * i), 0);
                 }
-                Some(2)
+                Some(dc.hle.gd_status.remove(&r[4]).map_or(0, |s| s as u32))
             }
             (s, f) => fail(dc, format!("GDROM r6={s} r7={f} (the command queue is M4)")),
         },
+        ENTRY_8C000000 => {
+            let msg = format!("call 8C000000: r4 {:08X} r5 {:08X} r6 {:08X} r7 {:08X} pr {:08X}", r[4], r[5], r[6], r[7], dc.cpu.pr);
+            dc.hle.log.push(msg);
+            None
+        }
         STUB_E0 => {
             let msg = format!("vector E0: r4 {:08X} r5 {:08X} r6 {:08X} r7 {:08X} pr {:08X}", r[4], r[5], r[6], r[7], dc.cpu.pr);
             dc.hle.log.push(msg);
@@ -241,6 +260,21 @@ fn flashrom(dc: &mut Dreamcast, r: [u32; 16]) -> Option<u32> {
             None => Some(u32::MAX),
         },
         f => fail(dc, format!("FLASHROM r7={f} r4={:X} r5={:08X} r6={:X}", r[4], r[5], r[6])),
+    }
+}
+
+/// GD command 17 (observed): `count` sectors from `fad` to `buf`. Returns the request status.
+fn gd_read(dc: &mut Dreamcast, fad: u32, count: u32, buf: u32) -> i32 {
+    let Some(disc) = dc.disc.as_mut() else { return -1 };
+    match disc.read_bytes(fad.wrapping_sub(150), count as usize * crate::disc::SECTOR) {
+        Ok(data) => {
+            dc.bus.load(buf, &data);
+            2
+        }
+        Err(e) => {
+            dc.hle.log.push(format!("GD read FAD {fad:X} x{count}: {e}"));
+            -1
+        }
     }
 }
 

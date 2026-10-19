@@ -16,11 +16,11 @@ SA1 (2026-10-18; SA1 not in RomM).
 
 | Title | Images | Result |
 |---|---|---|
-| Sonic Adventure 2 (USA) | `.chd` (RomM 30015) | first boot run 2026-10-18: CHD and IP.BIN read, the licence screen renders (scan-out), then stops at the GD-ROM/flash/interrupt gaps (see PROGRESS) |
-| Marvel vs. Capcom 2 (USA) | `.chd` (RomM 29934) | first boot run 2026-10-18: licence screen renders |
-| Crazy Taxi (USA) | `.chd` (RomM 29854) | first boot run 2026-10-18: licence screen renders; through bootstrap 1, then its own code in low RAM waits (an interrupt, likely) |
-| Sega Rally 2 (USA) | `.chd` (RomM 30002) | first boot run 2026-10-18: licence screen renders; boot file 0WINCEOS.BIN |
-| Resident Evil - Code: Veronica (USA) | 2 x `.chd` + `.m3u` (RomM 29988) | first boot run 2026-10-18 (through the `.m3u`): licence screen renders |
-| Soulcalibur (USA) | `.chd` (RomM 30018) | first boot run 2026-10-18: licence screen renders; reaches its own code (8C2216B2), then asks FLASHROM_READ |
+| Sonic Adventure 2 (USA) | `.chd` (RomM 30015) | licence screen renders; at 900 fields reads its filesystem through GD 17 (and sends GD 19) |
+| Marvel vs. Capcom 2 (USA) | `.chd` (RomM 29934) | licence screen renders; reads its filesystem, then an address error at 8C19247Ch |
+| Crazy Taxi (USA) | `.chd` (RomM 29854) | licence screen renders; at 900 fields its main loop runs with a level-6 interrupt each field |
+| Sega Rally 2 (USA) | `.chd` (RomM 30002) | licence screen renders; boot file 0WINCEOS.BIN; an illegal instruction at AC010002h right after the entry |
+| Resident Evil - Code: Veronica (USA) | 2 x `.chd` + `.m3u` (RomM 29988) | (through the `.m3u`) licence screen renders; at 900 fields runs and makes its first TA write |
+| Soulcalibur (USA) | `.chd` (RomM 30018) | licence screen renders; at 900 fields its main loop runs with a level-6 interrupt each field; no TA data yet |
 | *spare* Power Stone 2 (USA) | `.chd` (RomM 29972) | not run yet |
 | *spare* Shenmue (USA) disc 1 | `.chd` (RomM 30007) | not run yet |

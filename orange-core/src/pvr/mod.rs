@@ -11,6 +11,18 @@
 //! VO_CONTROL A05F80D0h (I bit 4: interlace), the border colour A05F8040h (RGB bits 23-0).
 
 pub const REG_BASE: u32 = 0x005F_8000;
+/// The chip ID register (read only).
+pub const PVR_ID_REG: u32 = 0x005F_8000;
+/// **Candidate value:** observed as the compare operand at Soulcalibur's ID check (8C23A7A2h),
+/// 2026-10-18; other titles run the same check. Not from any dump or disassembly
+/// (2026-10-18; CLEAN-ROOM). Kept as this one constant so it can come out.
+pub const PVR_ID: u32 = 0x17FD_11DB;
+/// The revision register (read only).
+pub const PVR_REVISION_REG: u32 = 0x005F_8004;
+/// **Candidate value:** the lowest that passes the revision checks seen at runtime (Soulcalibur
+/// 8C23A7DCh compares with 1, then unsigned against 11h; 1 halts, 11h goes on, as does Crazy Taxi
+/// with the same check), 2026-10-18. Not from any dump or disassembly (CLEAN-ROOM).
+pub const PVR_REVISION: u32 = 0x11;
 pub const REG_COUNT: usize = 0x2000 / 4;
 
 pub const VO_BORDER_COL: u32 = 0x005F_8040;
@@ -21,6 +33,8 @@ pub const FB_R_SIZE: u32 = 0x005F_805C;
 pub const VO_CONTROL: u32 = 0x005F_80D0;
 /// The full video size (pvr.html: vertical bits 25-16, horizontal bits 9-0).
 pub const VO_FULL_SIZE: u32 = 0x005F_80D8;
+/// The raster-event lines (pvr.html: top bits 25-16, bottom bits 9-0).
+pub const SPG_VBLANK_INT: u32 = 0x005F_80CC;
 /// A status register titles poll (determined by testing, 2026-10-18: a loop reading A05F810Ch
 /// with 1FFh nearby). **Hypothesis under test:** the current scanline in the low bits.
 pub const SPG_STATUS: u32 = 0x005F_810C;
@@ -43,7 +57,10 @@ pub struct Pvr {
 
 impl Default for Pvr {
     fn default() -> Self {
-        Pvr { regs: vec![0; REG_COUNT] }
+        let mut regs = vec![0; REG_COUNT];
+        regs[((PVR_ID_REG - REG_BASE) / 4) as usize] = PVR_ID;
+        regs[((PVR_REVISION_REG - REG_BASE) / 4) as usize] = PVR_REVISION;
+        Pvr { regs }
     }
 }
 
@@ -60,6 +77,9 @@ impl Pvr {
         self.regs[((a - REG_BASE) / 4) as usize]
     }
     pub fn set_reg(&mut self, a: u32, v: u32) {
+        if a == PVR_ID_REG || a == PVR_REVISION_REG {
+            return;
+        }
         self.regs[((a - REG_BASE) / 4) as usize] = v;
     }
 

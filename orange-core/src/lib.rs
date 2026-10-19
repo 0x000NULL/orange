@@ -3,6 +3,7 @@
 pub mod boot;
 pub mod bus;
 pub mod disc;
+pub mod holly;
 pub mod onchip;
 pub mod pvr;
 pub mod sh4;
@@ -36,6 +37,8 @@ pub struct PcRing {
     pub ring: std::collections::VecDeque<(u32, u16, u32, [u32; 16])>,
     /// The PC that froze the ring.
     pub frozen_at: Option<u32>,
+    /// Also freeze at the first exception or interrupt (`--pcs-exc`).
+    pub freeze_on_exception: bool,
 }
 
 impl PcRing {
@@ -80,6 +83,15 @@ impl Dreamcast {
     /// Runs one field's worth of instructions.
     pub fn run_field(&mut self) {
         let end = self.cpu.cycles + CYCLES_PER_FIELD;
+        // The display's two raster events this field (Holly status bits; see holly.rs)
+        let start = self.cpu.cycles - self.cpu.cycles % CYCLES_PER_FIELD;
+        let lines = self.bus.pvr.reg(pvr::VO_FULL_SIZE) >> 16 & 0x3FF;
+        let lines = if lines == 0 { 525 } else { lines as u64 + 1 };
+        let ev = self.bus.pvr.reg(pvr::SPG_VBLANK_INT);
+        let at = |line: u32| start + (line as u64).min(lines - 1) * CYCLES_PER_FIELD / lines;
+        let mut events = [(at(ev & 0x3FF), holly::IST_RASTER_BOTTOM), (at(ev >> 16 & 0x3FF), holly::IST_RASTER_TOP)];
+        events.sort_by_key(|e| e.0);
+        let mut next_ev = 0;
         while self.cpu.cycles < end {
             self.bus.onchip.now = self.cpu.cycles;
             if self.bus.watch.is_some() {
@@ -104,12 +116,22 @@ impl Dreamcast {
                     }
                     r.ring.push_back(entry);
                 }
-                if self.cpu.pc & 0x1FFF_FFFF < 0x0020_0000 || self.bus.watch_hit.is_some() {
+                if self.cpu.pc & 0x1FFF_FFFF < 0x0020_0000
+                    || self.bus.watch_hit.is_some()
+                    || (r.freeze_on_exception && !self.cpu.exc_log.is_empty())
+                {
                     r.frozen_at = Some(self.cpu.pc);
                 }
             }
             if let Some(pc) = self.cpu.hle.take() {
                 boot::syscall(self, pc);
+            }
+            while next_ev < events.len() && self.cpu.cycles >= events[next_ev].0 {
+                {
+                    self.bus.holly.raise(events[next_ev].1);
+                    self.bus.update_irl();
+                }
+                next_ev += 1;
             }
             if self.cpu.cycles >= self.bus.onchip.next_event {
                 self.bus.onchip.now = self.cpu.cycles;

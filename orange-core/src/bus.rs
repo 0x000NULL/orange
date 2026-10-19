@@ -9,6 +9,7 @@
 //! The CPU resolves virtual addresses (`sh4::mmu`): the bus sees physical addresses, or P4 addresses
 //! for the on-chip modules (`onchip`). The CCN registers stay in the CPU.
 
+use crate::holly::Holly;
 use crate::onchip::OnChip;
 use crate::pvr::{self, Pvr};
 use crate::sh4::Bus;
@@ -37,6 +38,8 @@ pub struct Machine {
     pub onchip: OnChip,
     /// The PowerVR2's registers (A05F8000h-A05F9FFFh) and scan-out.
     pub pvr: Pvr,
+    /// Holly's interrupt controller (observed; see holly.rs).
+    pub holly: Holly,
     /// Registers and areas not modelled yet, by address (all access sizes share one map).
     regs: HashMap<u32, u32>,
     /// Accesses that went to `regs`.
@@ -92,6 +95,7 @@ impl Machine {
             serial: Vec::new(),
             onchip: OnChip::default(),
             pvr: Pvr::default(),
+            holly: Holly::default(),
             regs: HashMap::new(),
             unmodelled: 0,
             rom_writes: 0,
@@ -100,6 +104,15 @@ impl Machine {
             watch_hit: None,
             watch_writes: Vec::new(),
             watch_pc: 0,
+        }
+    }
+
+    /// Drives the SH-4's IRL lines from Holly's pending interrupts.
+    pub fn update_irl(&mut self) {
+        let level = self.holly.irl();
+        if level != self.onchip.intc.irl {
+            self.onchip.intc.irl = level;
+            self.onchip.refresh();
         }
     }
 
@@ -146,6 +159,10 @@ impl Machine {
             SCFSR2 => SCFSR2_READY as u32,
             SCSCR2 => (self.onchip.scif_tie as u32) << 7 | self.onchip.read(a) & !0x80,
             0xFF80_0000..=0xFFFF_FFFF => self.onchip.read(a),
+            a if Holly::owns(a) => {
+                self.log_access(a, None);
+                self.holly.read(a)
+            }
             pvr::SPG_STATUS => {
                 self.log_access(a, None);
                 let into = self.onchip.now % crate::CYCLES_PER_FIELD;
@@ -175,6 +192,11 @@ impl Machine {
                 if let Some(ch) = self.onchip.write(a, v) {
                     self.run_dma(ch);
                 }
+            }
+            a if Holly::owns(a) => {
+                self.log_access(a, Some(v));
+                self.holly.write(a, v);
+                self.update_irl();
             }
             0x005F_8000..=0x005F_9FFF => {
                 self.log_access(a, Some(v));
