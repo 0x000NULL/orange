@@ -45,15 +45,33 @@ pub struct Aica {
     pub other: BTreeMap<u32, Access>,
     /// ARM cycles run so far.
     pub cycles: u64,
+    /// What happened to the ARM and sound RAM, in order (the first 64 notes), for the notes.
+    pub log: Vec<String>,
 }
+
+/// At most this many addresses in `other` (a runaway ARM would otherwise log every fetch).
+const OTHER_MAX: usize = 1024;
 
 impl Default for Aica {
     fn default() -> Self {
-        Aica { arm: arm::Cpu::with_arch(arm::Arch::V3), running: false, regs: BTreeMap::new(), other: BTreeMap::new(), cycles: 0 }
+        Aica {
+            arm: arm::Cpu::with_arch(arm::Arch::V3),
+            running: false,
+            regs: BTreeMap::new(),
+            other: BTreeMap::new(),
+            cycles: 0,
+            log: Vec::new(),
+        }
     }
 }
 
 impl Aica {
+    pub fn note(&mut self, s: String) {
+        if self.log.len() < 64 {
+            self.log.push(s);
+        }
+    }
+
     pub fn owns(a: u32) -> bool {
         (REG_BASE..REG_BASE + REG_SIZE).contains(&a)
     }
@@ -69,6 +87,8 @@ impl Aica {
             if run && !self.running {
                 self.arm = arm::Cpu::with_arch(arm::Arch::V3);
                 self.arm.reset(&NullBus);
+                // the map is the running driver's: drop what an earlier run (or a runaway) touched
+                self.other.clear();
             }
             self.running = run;
         }
@@ -111,6 +131,9 @@ impl ArmBus<'_> {
 
     fn other(&mut self, a: u32, w: Option<u32>) -> u32 {
         let pc = self.pc;
+        if self.other.len() >= OTHER_MAX && !self.other.contains_key(&a) {
+            return 0;
+        }
         let e = self.other.entry(a).or_insert(Access { first_pc: pc, ..Default::default() });
         match w {
             Some(v) => {

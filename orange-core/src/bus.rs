@@ -252,11 +252,15 @@ impl Machine {
             }
             a if crate::aica::Aica::owns(a) => {
                 self.log_access(a, Some(v));
+                if a & !3 == crate::aica::ARM_RESET {
+                    self.aica.note(format!("cycle {} sh4 writes 00702C00h = {v:08X}", self.onchip.now));
+                }
                 self.aica.write(a, v);
             }
             a if crate::holly::g2dma::G2Dma::owns(a) => {
                 self.log_access(a, Some(v));
                 if let Some((g2, sys, len)) = self.g2dma.write(a, v) {
+                    self.aica.note(format!("cycle {} G2 DMA {sys:08X} -> {g2:08X} length {len:X}", self.onchip.now));
                     for i in (0..len).step_by(4) {
                         let w = self.read32(sys.wrapping_add(i));
                         self.write32(g2.wrapping_add(i), w);

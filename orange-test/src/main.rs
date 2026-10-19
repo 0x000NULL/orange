@@ -144,7 +144,10 @@ fn main() -> ExitCode {
         }
         let a = &dc.bus.aica;
         eprintln!("aica: running {} arm pc {:08X} instructions {} cycles {}", a.running, a.arm.pc(), a.arm.instr_count, a.cycles);
-        for (addr, e) in &a.other {
+        for l in &a.log {
+            eprintln!("aica: {l}");
+        }
+        for (addr, e) in a.other.iter().take(96) {
             eprintln!("aica arm {addr:08X} r {} w {} last {:08X} first pc {:08X}", e.reads, e.writes, e.last, e.first_pc);
         }
         eprintln!("mailbox: {:?}", dc.mailbox());
