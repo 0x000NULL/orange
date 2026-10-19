@@ -31,7 +31,7 @@ pub struct Dreamcast {
     pub field: u64,
     /// When set, the last instructions run (diagnostics; see `PcRing`).
     pub pc_ring: Option<PcRing>,
-    /// When set, R0-R15 each time the instruction at this PC is about to run, the first 256
+    /// When set, R0-R15 each time the instruction at this PC is about to run, the first 65536
     /// (diagnostics: a compare's operands as the title checks them).
     pub regs_at: Option<(u32, Vec<[u32; 16]>)>,
     /// The renderer: given each render started (STARTRENDER) and video RAM (its 32-bit view).
@@ -128,7 +128,7 @@ impl Dreamcast {
             }
             if let Some((at, seen)) = self.regs_at.as_mut()
                 && self.cpu.pc == *at
-                && seen.len() < 256
+                && seen.len() < 65_536
             {
                 seen.push(self.cpu.r);
             }
