@@ -21,9 +21,15 @@ pub const MASK_END: u32 = 0x005F_6938;
 /// Status bits raised by the display's raster events (hypotheses, see above).
 pub const IST_RASTER_BOTTOM: u32 = 1 << 3;
 pub const IST_RASTER_TOP: u32 = 1 << 4;
-/// The end of a channel-2 DMA (**hypothesis**, determined by testing on a title: the last bit its level-6 mask
-/// enables that fits; see `bus::CH2_DMA_START`).
+/// The end of a channel-2 DMA. Determined by testing (2026-10-19): the last bit a title's level-6 mask
+/// enables that fits, and its handler (8C1E8A0Eh) writes 00080000h to clear it once per DMA
+/// (1025 clears for 1026 starts in 600 fields) while its state moves on (`bus::CH2_DMA_START`).
 pub const IST_CH2_DMA_END: u32 = 1 << 19;
+/// The end of a render started by STARTRENDER (**hypothesis**, determined by testing on a title: the one bit
+/// its level-6 mask enables that no handler had touched once renders started; with it raised its
+/// handler at 8C1E891Ch writes 7 to 6900h once per render, clearing bits 0-2 together, and renders
+/// rise from 40 to 247 in 600 fields). Which of bits 0-2 a real render raises is not known yet.
+pub const IST_RENDER_DONE: u32 = 1 << 2;
 
 /// The IRL level each mask group drives (hypothesis, see above).
 const LEVELS: [u32; 3] = [2, 4, 6];

@@ -40,6 +40,10 @@ pub const SPG_VBLANK_INT: u32 = 0x005F_80CC;
 /// A status register titles poll (determined by testing, 2026-10-18: a loop reading A05F810Ch
 /// with 1FFh nearby). **Hypothesis under test:** the current scanline in the low bits.
 pub const SPG_STATUS: u32 = 0x005F_810C;
+/// A write starts a render (determined by testing: written FFFFFFFFh once a title's lists are in, and
+/// followed by its handler clearing status bits 0-2). The name is ours; pvr.html does not list
+/// this register.
+pub const STARTRENDER: u32 = 0x005F_8014;
 
 /// Bank 2 starts 4 MB into video RAM's 32-bit view.
 const BANK: usize = 4 << 20;

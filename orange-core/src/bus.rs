@@ -309,6 +309,11 @@ impl Machine {
             0x005F_8000..=0x005F_9FFF => {
                 self.log_access(a, Some(v));
                 self.pvr.set_reg(a & !3, v);
+                if a & !3 == pvr::STARTRENDER {
+                    // the render, at once (orange-sw is not wired yet); its end raises bit 2
+                    self.holly.raise(crate::holly::IST_RENDER_DONE);
+                    self.update_irl();
+                }
             }
             a if a >> 26 == 4 => {
                 if let Some(d) = self.ta_dump.as_mut() {
