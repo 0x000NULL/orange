@@ -23,6 +23,8 @@ fn main() -> ExitCode {
     let mut peeks: Vec<u32> = Vec::new();
     let mut shot: Option<PathBuf> = None;
     let mut ta_dump: Option<PathBuf> = None;
+    let mut regs_at: Option<u32> = None;
+    let mut flash_writes: Vec<(usize, Vec<u8>)> = Vec::new();
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => match args.next().and_then(|v| v.parse().ok()) {
@@ -71,6 +73,19 @@ fn main() -> ExitCode {
                 }
                 None => return usage("--watch needs LO-HI[@N] (hex physical addresses; skip N accesses)"),
             },
+            "--regs-at" => match args.next().and_then(|v| u32::from_str_radix(&v, 16).ok()) {
+                Some(a) => regs_at = Some(a),
+                None => return usage("--regs-at needs a hex PC"),
+            },
+            "--flash-write" => match args.next().and_then(|v| {
+                let (off, hex) = v.split_once('=')?;
+                let off = u32::from_str_radix(off, 16).ok()? as usize;
+                let bytes = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok()).collect::<Option<Vec<u8>>>()?;
+                (hex.len() % 2 == 0).then_some((off, bytes))
+            }) {
+                Some(w) => flash_writes.push(w),
+                None => return usage("--flash-write needs OFFSET=HEXBYTES (hex)"),
+            },
             "--ta-dump" => match args.next() {
                 Some(p) => ta_dump = Some(PathBuf::from(p)),
                 None => return usage("--ta-dump needs a path"),
@@ -97,6 +112,14 @@ fn main() -> ExitCode {
     if ta_dump.is_some() {
         dc.bus.ta_dump = Some(Vec::new());
     }
+    // a run-only patch of the synthesized flash (observation runs; never written to disk)
+    for (off, bytes) in &flash_writes {
+        match dc.bus.flash.get_mut(*off..off + bytes.len()) {
+            Some(f) => f.copy_from_slice(bytes),
+            None => return usage("--flash-write lies outside the flash"),
+        }
+    }
+    dc.regs_at = regs_at.map(|pc| (pc, Vec::new()));
     if pcs {
         dc.pc_ring = Some(orange_core::PcRing { freeze_on_exception: pcs_exc, exception_code: pcs_code, ..Default::default() });
     }
@@ -177,6 +200,12 @@ fn main() -> ExitCode {
     }
     for (pc, a, v) in &dc.bus.watch_writes {
         eprintln!("watch write {a:08X} = {v:08X} by {pc:08X}");
+    }
+    if let Some((pc, seen)) = &dc.regs_at {
+        for r in seen {
+            let rs: Vec<String> = r.iter().map(|v| format!("{v:08X}")).collect();
+            println!("regs-at {pc:08X}: {}", rs.join(" "));
+        }
     }
     for (pc, (n, v)) in dc.bus.watch_pcs.clone() {
         // the next two instructions show what is done with the value (a test, a mask)

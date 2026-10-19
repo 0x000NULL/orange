@@ -31,6 +31,9 @@ pub struct Dreamcast {
     pub field: u64,
     /// When set, the last instructions run (diagnostics; see `PcRing`).
     pub pc_ring: Option<PcRing>,
+    /// When set, R0-R15 each time the instruction at this PC is about to run, the first 256
+    /// (diagnostics: a compare's operands as the title checks them).
+    pub regs_at: Option<(u32, Vec<[u32; 16]>)>,
 }
 
 /// The last `PcRing::LEN` instructions run as (PC, opcode, SR, R0-R15 after it), frozen at the first jump into the boot
@@ -71,8 +74,15 @@ pub struct Mailbox {
 impl Dreamcast {
     /// A machine at reset with our ROM image (no disc).
     pub fn new() -> Self {
-        let mut dc =
-            Dreamcast { cpu: sh4::Sh4::new(), bus: bus::Machine::new(), hle: boot::Hle::default(), disc: None, field: 0, pc_ring: None };
+        let mut dc = Dreamcast {
+            cpu: sh4::Sh4::new(),
+            bus: bus::Machine::new(),
+            hle: boot::Hle::default(),
+            disc: None,
+            field: 0,
+            pc_ring: None,
+            regs_at: None,
+        };
         boot::install(&mut dc);
         dc
     }
@@ -105,6 +115,12 @@ impl Dreamcast {
             self.bus.onchip.now = self.cpu.cycles;
             if self.bus.watch.is_some() {
                 self.bus.watch_pc = self.cpu.pc;
+            }
+            if let Some((at, seen)) = self.regs_at.as_mut()
+                && self.cpu.pc == *at
+                && seen.len() < 256
+            {
+                seen.push(self.cpu.r);
             }
             self.cpu.step(&mut self.bus);
             if let Some(r) = self.pc_ring.as_mut()
