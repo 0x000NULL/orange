@@ -178,6 +178,11 @@ fn main() -> ExitCode {
     for (pc, a, v) in &dc.bus.watch_writes {
         eprintln!("watch write {a:08X} = {v:08X} by {pc:08X}");
     }
+    for (pc, (n, v)) in dc.bus.watch_pcs.clone() {
+        // the next two instructions show what is done with the value (a test, a mask)
+        let (o1, o2) = (dc.bus.peek32(pc.wrapping_add(2)), dc.bus.peek32(pc.wrapping_add(6)));
+        eprintln!("watch pc {pc:08X} x{n} last {v:08X} next ops {:04X} {:04X} {:04X} {:04X}", o1 & 0xFFFF, o1 >> 16, o2 & 0xFFFF, o2 >> 16);
+    }
     if let Some(r) = &dc.pc_ring {
         eprintln!("pcs (frozen at {:08X?}, watch hit {:08X?}):", r.frozen_at, dc.bus.watch_hit);
         let n = r.ring.len();

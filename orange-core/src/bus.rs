@@ -71,6 +71,9 @@ pub struct Machine {
     pub watch_writes_only: bool,
     /// Writes into RAM inside `watch` as (PC, address, value), the first 256 (diagnostics).
     pub watch_writes: Vec<(u32, u32, u32)>,
+    /// Every distinct PC that accessed a register inside `watch`, with its access count and the
+    /// last value read or written (diagnostics: which code tests a status register).
+    pub watch_pcs: BTreeMap<u32, (u64, u32)>,
     /// When set, every write into area 4 (the tile accelerator's input) as (address, value), in
     /// order (diagnostics: the TA stream a title sends, for observed-from-title notes).
     pub ta_dump: Option<Vec<(u32, u32)>>,
@@ -130,6 +133,7 @@ impl Machine {
             watch_skip: 0,
             watch_writes_only: false,
             watch_writes: Vec::new(),
+            watch_pcs: BTreeMap::new(),
             watch_pc: 0,
             ta_dump: None,
         }
@@ -194,6 +198,23 @@ impl Machine {
     }
 
     fn reg_read(&mut self, a: u32) -> u32 {
+        let v = self.reg_read_inner(a);
+        self.note_watch_pc(a, v);
+        v
+    }
+
+    fn note_watch_pc(&mut self, a: u32, v: u32) {
+        if let Some((lo, hi)) = self.watch
+            && (lo..=hi).contains(&a)
+            && (self.watch_pcs.len() < 256 || self.watch_pcs.contains_key(&self.watch_pc))
+        {
+            let e = self.watch_pcs.entry(self.watch_pc).or_default();
+            e.0 += 1;
+            e.1 = v;
+        }
+    }
+
+    fn reg_read_inner(&mut self, a: u32) -> u32 {
         match a {
             SCFSR2 => SCFSR2_READY as u32,
             SCSCR2 => (self.onchip.scif_tie as u32) << 7 | self.onchip.read(a) & !0x80,
@@ -230,6 +251,11 @@ impl Machine {
     }
 
     fn reg_write(&mut self, a: u32, v: u32) {
+        self.note_watch_pc(a, v);
+        self.reg_write_inner(a, v);
+    }
+
+    fn reg_write_inner(&mut self, a: u32, v: u32) {
         match a {
             SCFTDR2 => self.serial.push(v as u8),
             SCFSR2 => {} // flags clear on write; ours are always "ready"
