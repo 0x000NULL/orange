@@ -400,6 +400,10 @@ macro_rules! access {
                     if o < 0x8000 && self.access_log.is_some() {
                         self.log_access(0x0C00_0000 | o as u32, None);
                     }
+                    if self.watch.is_some() {
+                        // a watched RAM read freezes the PC ring too (not counted with `:w`)
+                        self.watch_access(0x0C00_0000 | o as u32, None);
+                    }
                     get(&self.ram, o)
                 }
                 Target::Rom(o) => get(&self.rom, o),
