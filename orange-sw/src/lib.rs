@@ -146,6 +146,7 @@ fn render_tile(scene: &Scene, x0: usize, y0: usize, color: &mut [[f32; 4]], dept
         if matches!(scene.compare, DepthCompare::Less | DepthCompare::LessEqual) { o.reverse() } else { o }
     };
     for (i, f) in frags.iter_mut().enumerate() {
+        // stable: fragments at equal depth keep submission order, so the later one is drawn last
         f.sort_by(nearer_last);
         for &(_, c) in f.iter() {
             let a = c[3];
@@ -304,6 +305,27 @@ mod tests {
         let p = u32::from_le_bytes(vram[0..4].try_into().unwrap());
         // green over black = (0, .5, 0); red over that = (.5, .25, 0)
         assert_eq!((p >> 16 & 0xFF, p >> 8 & 0xFF, p & 0xFF), (0x80, 0x40, 0));
+    }
+
+    #[test]
+    fn equal_depths_blend_in_submission_order() {
+        let full = |c| Tri([v(-1.0, -1.0, 1.0, c), v(100.0, -1.0, 1.0, c), v(-1.0, 100.0, 1.0, c)]);
+        let (red, green) = ([1.0, 0.0, 0.0, 0.5], [0.0, 1.0, 0.0, 0.5]);
+        for (order, want) in [([red, green], (0x40, 0x80)), ([green, red], (0x80, 0x40))] {
+            for compare in [DepthCompare::Greater, DepthCompare::Less] {
+                let mut s = scene(32, 32);
+                s.background = [0.0, 0.0, 0.0, 1.0];
+                s.clear_depth = if compare == DepthCompare::Less { 2.0 } else { 0.0 };
+                s.compare = compare;
+                s.translucent.extend(order.map(full));
+                let t = Target::from_regs(6, 32 * 4 / 8, 0);
+                let mut vram = vec![0u8; 1 << 20];
+                render(&s, &mut vram, &t);
+                let p = u32::from_le_bytes(vram[0..4].try_into().unwrap());
+                // the later submission is drawn last, on top
+                assert_eq!((p >> 16 & 0xFF, p >> 8 & 0xFF), want, "{compare:?}");
+            }
+        }
     }
 
     #[test]
