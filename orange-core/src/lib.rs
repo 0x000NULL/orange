@@ -154,7 +154,10 @@ impl Dreamcast {
                 }
                 let entered = r.freeze_enter.is_some_and(|(lo, hi, from)| {
                     let inside = |pc: u32| (lo..=hi).contains(&pc);
-                    self.field >= from && inside(self.cpu.pc) && !inside(self.cpu.cur_pc)
+                    // from the title's own code (at or above 8C010000h) only: returns from our
+                    // stubs in the system area do not count
+                    let from_ram = self.cpu.cur_pc & 0x1C00_0000 == 0x0C00_0000 && self.cpu.cur_pc & 0x00FF_FFFF >= 0x1_0000;
+                    self.field >= from && inside(self.cpu.pc) && !inside(self.cpu.cur_pc) && from_ram
                 });
                 if self.cpu.pc & 0x1FFF_FFFF < 0x0020_0000
                     || entered
