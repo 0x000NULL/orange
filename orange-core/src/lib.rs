@@ -49,6 +49,8 @@ pub struct PcRing {
     pub ring: std::collections::VecDeque<(u32, u16, u32, [u32; 16])>, // pc, op, sr, r
     /// The PC that froze the ring.
     pub frozen_at: Option<u32>,
+    /// The field it froze in and the rule that froze it.
+    pub frozen_by: Option<(u64, &'static str)>,
     /// Also freeze at the first exception or interrupt (`--pcs-exc`).
     pub freeze_on_exception: bool,
     /// With `freeze_on_exception`, only an exception with this code (`--pcs-exc=CODE`).
@@ -143,6 +145,7 @@ impl Dreamcast {
                 if r.ring.back() == Some(&entry) {
                     // the same instruction with the same registers again: a branch to itself (a halt)
                     r.frozen_at = Some(self.cpu.cur_pc);
+                    r.frozen_by = Some((self.field, "a branch to itself"));
                 } else {
                     if r.ring.len() == PcRing::LEN {
                         r.ring.pop_front();
@@ -159,12 +162,20 @@ impl Dreamcast {
                     let from_ram = self.cpu.cur_pc & 0x1C00_0000 == 0x0C00_0000 && self.cpu.cur_pc & 0x00FF_FFFF >= 0x1_0000;
                     self.field >= from && inside(self.cpu.pc) && !inside(self.cpu.cur_pc) && from_ram
                 });
-                if self.cpu.pc & 0x1FFF_FFFF < 0x0020_0000
-                    || entered
-                    || r.after_hit > PcRing::AFTER_HIT
-                    || (r.freeze_on_exception && self.cpu.exc_log.iter().any(|&(code, _)| r.exception_code.is_none_or(|c| c == code)))
-                {
+                let rule = if self.cpu.pc & 0x1FFF_FFFF < 0x0020_0000 {
+                    Some("a jump into the boot ROM area")
+                } else if entered {
+                    Some("--pcs-enter")
+                } else if r.after_hit > PcRing::AFTER_HIT {
+                    Some("the watch hit")
+                } else if r.freeze_on_exception && self.cpu.exc_log.iter().any(|&(code, _)| r.exception_code.is_none_or(|c| c == code)) {
+                    Some("an exception")
+                } else {
+                    None
+                };
+                if let Some(rule) = rule {
                     r.frozen_at = Some(self.cpu.pc);
+                    r.frozen_by = Some((self.field, rule));
                 }
             }
             if let Some(pc) = self.cpu.hle.take() {

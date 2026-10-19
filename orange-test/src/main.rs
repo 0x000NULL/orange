@@ -254,6 +254,11 @@ fn main() -> ExitCode {
         eprintln!("watch pc {pc:08X} x{n} last {v:08X} next ops {:04X} {:04X} {:04X} {:04X}", o1 & 0xFFFF, o1 >> 16, o2 & 0xFFFF, o2 >> 16);
     }
     if let Some(r) = &dc.pc_ring {
+        // first, so a frozen ring is never read as the end of the run
+        match r.frozen_by {
+            Some((field, rule)) => eprintln!("pcs: FROZEN at field {field} by {rule}, not the end of the run"),
+            None => eprintln!("pcs: the last instructions of the run (not frozen)"),
+        }
         eprintln!("pcs (frozen at {:08X?}, watch hit {:08X?}):", r.frozen_at, dc.bus.watch_hit);
         let n = r.ring.len();
         for (i, (pc, op, sr, regs)) in r.ring.iter().enumerate() {
