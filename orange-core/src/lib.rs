@@ -30,12 +30,12 @@ pub struct Dreamcast {
     pub pc_ring: Option<PcRing>,
 }
 
-/// The last `PcRing::LEN` instructions run as (PC, opcode, PR, R0-R15 after it), frozen at the first jump into the boot
+/// The last `PcRing::LEN` instructions run as (PC, opcode, SR, R0-R15 after it), frozen at the first jump into the boot
 /// ROM area (physical 0-1FFFFFh), where no program should go once booted, at a branch to itself
 /// (the same instruction and registers twice running), or 16 instructions after a watched access.
 #[derive(Clone, Debug, Default)]
 pub struct PcRing {
-    pub ring: std::collections::VecDeque<(u32, u16, u32, [u32; 16])>,
+    pub ring: std::collections::VecDeque<(u32, u16, u32, [u32; 16])>, // pc, op, sr, r
     /// The PC that froze the ring.
     pub frozen_at: Option<u32>,
     /// Also freeze at the first exception or interrupt (`--pcs-exc`).
@@ -110,7 +110,7 @@ impl Dreamcast {
                     use sh4::Bus;
                     self.bus.read16(self.cpu.cur_pc)
                 };
-                let entry = (self.cpu.cur_pc, op, self.cpu.pr, self.cpu.r);
+                let entry = (self.cpu.cur_pc, op, self.cpu.sr, self.cpu.r);
                 if r.ring.back() == Some(&entry) {
                     // the same instruction with the same registers again: a branch to itself (a halt)
                     r.frozen_at = Some(self.cpu.cur_pc);

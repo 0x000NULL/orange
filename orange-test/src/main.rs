@@ -18,6 +18,7 @@ fn main() -> ExitCode {
     let mut pcs_exc = false;
     let mut watch: Option<(u32, u32)> = None;
     let mut watch_skip = 0u64;
+    let mut watch_w = false;
     let mut peeks: Vec<u32> = Vec::new();
     let mut shot: Option<PathBuf> = None;
     let mut ta_dump: Option<PathBuf> = None;
@@ -49,7 +50,9 @@ fn main() -> ExitCode {
                 None => return usage("--peek needs a hex address"),
             },
             "--watch" => match args.next().and_then(|v| {
-                let (range, n) = v.split_once('@').map_or((v.as_str(), "0"), |(r, n)| (r, n));
+                let (v, w) = v.strip_suffix(":w").map_or((v.as_str(), false), |v| (v, true));
+                watch_w = w;
+                let (range, n) = v.split_once('@').map_or((v, "0"), |(r, n)| (r, n));
                 Some((parse_range(range)?, n.parse::<u64>().ok()?))
             }) {
                 Some((r, n)) => {
@@ -91,6 +94,7 @@ fn main() -> ExitCode {
     if watch.is_some() {
         dc.bus.watch = watch;
         dc.bus.watch_skip = watch_skip;
+        dc.bus.watch_writes_only = watch_w;
         dc.bus.access_log.get_or_insert_with(Default::default);
     }
     if regs {
@@ -160,13 +164,13 @@ fn main() -> ExitCode {
     if let Some(r) = &dc.pc_ring {
         eprintln!("pcs (frozen at {:08X?}, watch hit {:08X?}):", r.frozen_at, dc.bus.watch_hit);
         let n = r.ring.len();
-        for (i, (pc, op, pr, regs)) in r.ring.iter().enumerate() {
+        for (i, (pc, op, sr, regs)) in r.ring.iter().enumerate() {
             // the registers in full for the last 8 instructions, R0 before that
             if pcs_full || i + 8 >= n {
                 let rs: Vec<String> = regs.iter().map(|v| format!("{v:08X}")).collect();
-                eprintln!("pc {pc:08X} op {op:04X} pr {pr:08X} r {}", rs.join(" "));
+                eprintln!("pc {pc:08X} op {op:04X} sr {sr:08X} r {}", rs.join(" "));
             } else {
-                eprintln!("pc {pc:08X} op {op:04X} pr {pr:08X} r0 {:08X}", regs[0]);
+                eprintln!("pc {pc:08X} op {op:04X} sr {sr:08X} r0 {:08X}", regs[0]);
             }
         }
     }

@@ -65,6 +65,8 @@ pub struct Machine {
     pub watch_hit: Option<(u32, Option<u32>)>,
     /// Accesses in `watch` to let pass before `watch_hit` is taken.
     pub watch_skip: u64,
+    /// Count only writes in `watch` (diagnostics).
+    pub watch_writes_only: bool,
     /// Writes into RAM inside `watch` as (PC, address, value), the first 256 (diagnostics).
     pub watch_writes: Vec<(u32, u32, u32)>,
     /// When set, every write into area 4 (the tile accelerator's input) as (address, value), in
@@ -123,6 +125,7 @@ impl Machine {
             watch: None,
             watch_hit: None,
             watch_skip: 0,
+            watch_writes_only: false,
             watch_writes: Vec::new(),
             watch_pc: 0,
             ta_dump: None,
@@ -142,6 +145,7 @@ impl Machine {
         if let Some((lo, hi)) = self.watch
             && (lo..=hi).contains(&a)
             && self.watch_hit.is_none()
+            && (write.is_some() || !self.watch_writes_only)
         {
             if self.watch_skip == 0 {
                 self.watch_hit = Some((a, write));
