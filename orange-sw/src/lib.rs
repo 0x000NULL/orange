@@ -19,6 +19,8 @@
 //! Provisional (until titles show otherwise): colours are interpolated affinely in screen space;
 //! translucent fragments blend source-alpha over destination; no dithering yet (D is ignored).
 
+pub mod texture;
+
 pub const TILE: usize = 32;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
