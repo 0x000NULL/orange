@@ -126,6 +126,9 @@ fn main() -> ExitCode {
         for l in &dc.hle.log {
             eprintln!("hle: {l}");
         }
+        for l in &dc.bus.maple.log {
+            eprintln!("{l}");
+        }
         eprintln!("mailbox: {:?}", dc.mailbox());
         let ex: Vec<String> = dc.cpu.exc_log.iter().map(|(c, spc)| format!("{c:03X}@{spc:08X}")).collect();
         eprintln!("exceptions (first {}): {}", ex.len(), ex.join(" "));

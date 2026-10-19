@@ -4,6 +4,7 @@ pub mod boot;
 pub mod bus;
 pub mod disc;
 pub mod holly;
+pub mod maple;
 pub mod onchip;
 pub mod pvr;
 pub mod sh4;

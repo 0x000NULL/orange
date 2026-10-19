@@ -10,6 +10,8 @@
 //! lines plus 1, lines per field bits 19-10 minus 1, 32-bit words per line bits 9-0 minus 1),
 //! VO_CONTROL A05F80D0h (I bit 4: interlace), the border colour A05F8040h (RGB bits 23-0).
 
+pub mod ta;
+
 pub const REG_BASE: u32 = 0x005F_8000;
 /// The chip ID register (read only).
 pub const PVR_ID_REG: u32 = 0x005F_8000;
@@ -53,6 +55,7 @@ pub fn vram64_to_32(off: usize) -> usize {
 
 pub struct Pvr {
     pub regs: Vec<u32>,
+    pub ta: ta::Ta,
 }
 
 impl Default for Pvr {
@@ -60,7 +63,7 @@ impl Default for Pvr {
         let mut regs = vec![0; REG_COUNT];
         regs[((PVR_ID_REG - REG_BASE) / 4) as usize] = PVR_ID;
         regs[((PVR_REVISION_REG - REG_BASE) / 4) as usize] = PVR_REVISION;
-        Pvr { regs }
+        Pvr { regs, ta: ta::Ta::default() }
     }
 }
 
@@ -78,6 +81,12 @@ impl Pvr {
     }
     pub fn set_reg(&mut self, a: u32, v: u32) {
         if a == PVR_ID_REG || a == PVR_REVISION_REG {
+            return;
+        }
+        if a == ta::TA_LIST_INIT && v & 0x8000_0000 != 0 {
+            // bit 31 starts a list initialisation, done at once (hypothesis, see ta.rs)
+            self.ta.list_init();
+            self.regs[((a - REG_BASE) / 4) as usize] = v & 0x7FFF_FFFF;
             return;
         }
         self.regs[((a - REG_BASE) / 4) as usize] = v;

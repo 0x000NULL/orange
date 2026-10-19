@@ -47,6 +47,9 @@ pub struct Machine {
     pub pvr: Pvr,
     /// Holly's interrupt controller (observed; see holly.rs).
     pub holly: Holly,
+    /// The Maple bus (maple.rs) and its descriptor-list register.
+    pub maple: crate::maple::Maple,
+    mdstar: u32,
     /// Registers and areas not modelled yet, by address (all access sizes share one map).
     regs: HashMap<u32, u32>,
     /// Accesses that went to `regs`.
@@ -111,6 +114,8 @@ impl Machine {
             onchip: OnChip::default(),
             pvr: Pvr::default(),
             holly: Holly::default(),
+            maple: Default::default(),
+            mdstar: 0,
             regs: HashMap::new(),
             unmodelled: 0,
             rom_writes: 0,
@@ -185,6 +190,8 @@ impl Machine {
                 self.log_access(a, None);
                 self.holly.read(a)
             }
+            crate::maple::MDSTAR => self.mdstar,
+            crate::maple::MDST => 0, // the DMA has always finished
             a if crate::holly::g2dma::G2Dma::owns(a) => {
                 self.log_access(a, None);
                 self.g2dma.read(a)
@@ -224,6 +231,14 @@ impl Machine {
                 self.holly.write(a, v);
                 self.update_irl();
             }
+            crate::maple::MDSTAR => self.mdstar = v & 0x1FFF_FFE0,
+            crate::maple::MDST => {
+                if v & 1 != 0 {
+                    let mut m = std::mem::take(&mut self.maple);
+                    m.dma(self, self.mdstar);
+                    self.maple = m;
+                }
+            }
             a if crate::holly::g2dma::G2Dma::owns(a) => {
                 self.log_access(a, Some(v));
                 if let Some((g2, sys, len)) = self.g2dma.write(a, v) {
@@ -237,12 +252,17 @@ impl Machine {
                 self.log_access(a, Some(v));
                 self.pvr.set_reg(a & !3, v);
             }
-            _ => {
-                if a >> 26 == 4
-                    && let Some(d) = self.ta_dump.as_mut()
-                {
+            a if a >> 26 == 4 => {
+                if let Some(d) = self.ta_dump.as_mut() {
                     d.push((a, v));
                 }
+                let bits = self.pvr.ta.write(v);
+                if bits != 0 {
+                    self.holly.raise(bits);
+                    self.update_irl();
+                }
+            }
+            _ => {
                 self.unmodelled += 1;
                 self.log_access(a, Some(v));
                 self.regs.insert(a, v);
