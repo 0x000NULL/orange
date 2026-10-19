@@ -385,16 +385,26 @@ impl Machine {
     fn ch2_dma(&mut self) {
         let dst = self.regs.get(&CH2_DMA_DEST).copied().unwrap_or(0);
         let len = self.regs.get(&CH2_DMA_LEN).copied().unwrap_or(0) & !31;
-        let src = self.onchip.dmac.ch[2].sar;
+        self.regs.insert(CH2_DMA_START, 0);
+        // The DMAC side (hardware manual 14.3.2, external request mode): the request is taken only
+        // with DE = 1, DMAOR.DME = 1 and TE, NMIF, AE = 0; TE (CHCR bit 1) is set once DMATCR's
+        // count is done, with a DMTE interrupt if IE is set. Ours counts DMATCR in 32-byte units.
+        let c = self.onchip.dmac.ch[2].clone();
+        if c.chcr & 3 != 1 || self.onchip.dmac.dmaor & 7 != 1 {
+            return;
+        }
+        let units = (len / 32).min(if c.dmatcr == 0 { 1 << 24 } else { c.dmatcr });
+        let len = units * 32;
         for i in (0..len).step_by(4) {
-            let w = self.read32(src.wrapping_add(i));
+            let w = self.read32(c.sar.wrapping_add(i));
             self.write32(dst.wrapping_add(i), w);
         }
         let c = &mut self.onchip.dmac.ch[2];
-        c.sar = src.wrapping_add(len);
-        c.dmatcr = 0;
-        c.chcr |= 2;
-        self.regs.insert(CH2_DMA_START, 0);
+        c.sar = c.sar.wrapping_add(len);
+        c.dmatcr = c.dmatcr.wrapping_sub(units) & 0x00FF_FFFF;
+        if c.dmatcr == 0 {
+            c.chcr |= 2;
+        }
         self.onchip.refresh();
         self.holly.raise(crate::holly::IST_CH2_DMA_END);
         self.update_irl();
@@ -492,12 +502,16 @@ mod tests {
             m.write32(0x8C00_2000 + 4 * i as u32, *w);
         }
         m.write32(0xFFA0_0020, 0x0C00_2000);
+        m.write32(0xFFA0_0028, 2); // DMATCR2: two 32-byte units
+        m.write32(0xFFA0_002C, 0x0000_1241); // CHCR2: source +, RS = 2, 32-byte units, DE
+        m.write32(0xFFA0_0040, 1); // DMAOR: DME
         m.write32(0xA05F_6800, 0x1000_0000);
         m.write32(0xA05F_6804, 64);
         m.write32(0xA05F_6808, 1);
         assert_eq!(m.pvr.ta.packets.len(), 2);
         assert_eq!(m.read32(0xA05F_6808), 0, "done");
         assert_eq!(m.onchip.dmac.ch[2].sar, 0x0C00_2040);
+        assert_eq!((m.onchip.dmac.ch[2].dmatcr, m.onchip.dmac.ch[2].chcr & 2), (0, 2), "count done: TE");
         // list 0 ended (bit 7) and the DMA ended (bit 19)
         assert_eq!(m.read32(0xA05F_6900) & (1 << 19 | 1 << 7), 1 << 19 | 1 << 7);
     }
