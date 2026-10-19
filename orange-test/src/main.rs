@@ -16,6 +16,7 @@ fn main() -> ExitCode {
     let mut pcs = false;
     let mut pcs_full = false;
     let mut pcs_exc = false;
+    let mut pcs_code = None;
     let mut watch: Option<(u32, u32)> = None;
     let mut watch_skip = 0u64;
     let mut watch_w = false;
@@ -41,6 +42,14 @@ fn main() -> ExitCode {
                 pcs = true;
                 pcs_exc = true;
             }
+            s if s.starts_with("--pcs-exc=") => match u32::from_str_radix(&s[10..], 16) {
+                Ok(c) => {
+                    pcs = true;
+                    pcs_exc = true;
+                    pcs_code = Some(c);
+                }
+                Err(_) => return usage("--pcs-exc=CODE needs a hex exception code"),
+            },
             "--pcs-full" => {
                 pcs = true;
                 pcs_full = true;
@@ -89,7 +98,7 @@ fn main() -> ExitCode {
         dc.bus.ta_dump = Some(Vec::new());
     }
     if pcs {
-        dc.pc_ring = Some(orange_core::PcRing { freeze_on_exception: pcs_exc, ..Default::default() });
+        dc.pc_ring = Some(orange_core::PcRing { freeze_on_exception: pcs_exc, exception_code: pcs_code, ..Default::default() });
     }
     if watch.is_some() {
         dc.bus.watch = watch;

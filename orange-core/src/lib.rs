@@ -40,6 +40,8 @@ pub struct PcRing {
     pub frozen_at: Option<u32>,
     /// Also freeze at the first exception or interrupt (`--pcs-exc`).
     pub freeze_on_exception: bool,
+    /// With `freeze_on_exception`, only an exception with this code (`--pcs-exc=CODE`).
+    pub exception_code: Option<u32>,
     /// Instructions run since the watched access (the ring freezes `AFTER_HIT` later).
     pub after_hit: u32,
 }
@@ -125,7 +127,7 @@ impl Dreamcast {
                 }
                 if self.cpu.pc & 0x1FFF_FFFF < 0x0020_0000
                     || r.after_hit > PcRing::AFTER_HIT
-                    || (r.freeze_on_exception && !self.cpu.exc_log.is_empty())
+                    || (r.freeze_on_exception && self.cpu.exc_log.iter().any(|&(code, _)| r.exception_code.is_none_or(|c| c == code)))
                 {
                     r.frozen_at = Some(self.cpu.pc);
                 }

@@ -9,7 +9,7 @@
 //!   ARGB8888; D bit 3 dither; TH bits 23-16 the alpha threshold for ARGB1555; little endian, blue
 //!   first), FB_W_LINESTRIDE A05F804Ch (bytes / 8), FB_W_SOF A05F8060h (the address tiles are
 //!   offset from).
-//! - **COL = 100 is not in pvr.html's table.** Soulcalibur and RE:CV write FB_W_CTRL = 4 together with
+//! - **COL = 100 is not in pvr.html's table.** Soulcalibur writes FB_W_CTRL = 4 together with
 //!   a 24-bit packed display mode (FB_R_CTRL COL = 2) and a line stride of F0h x 8 = 1920 bytes for
 //!   640 pixels: ours takes 100 as packed RGB888, 3 bytes (an inference, CLEAN-ROOM).
 //! - US6906715B1 (Imagination, 1998): opaque surfaces first; translucent ones sorted back to front
