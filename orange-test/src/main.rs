@@ -22,6 +22,7 @@ fn main() -> ExitCode {
     let mut watch_w = false;
     let mut peeks: Vec<u32> = Vec::new();
     let mut shot: Option<PathBuf> = None;
+    let mut shot_every: Option<u32> = None;
     let mut ta_dump: Option<PathBuf> = None;
     let mut regs_at: Option<u32> = None;
     let mut flash_writes: Vec<(usize, Vec<u8>)> = Vec::new();
@@ -90,6 +91,10 @@ fn main() -> ExitCode {
                 Some(p) => ta_dump = Some(PathBuf::from(p)),
                 None => return usage("--ta-dump needs a path"),
             },
+            "--shot-every" => match args.next().and_then(|v| v.parse::<u32>().ok()).filter(|&n| n > 0) {
+                Some(n) => shot_every = Some(n),
+                None => return usage("--shot-every needs a number of fields"),
+            },
             "--shot" => match args.next() {
                 Some(p) => shot = Some(PathBuf::from(p)),
                 None => return usage("--shot needs a path"),
@@ -138,8 +143,18 @@ fn main() -> ExitCode {
     }
     let t0 = std::time::Instant::now();
     let c0 = dc.cpu.cycles;
-    for _ in 0..frames {
+    for n in 1..=frames {
         dc.run_field();
+        // --shot-every N: also PATH-<field>.png every N fields (diagnostics; never committed)
+        if let (Some(every), Some(path)) = (shot_every, &shot)
+            && n % every == 0
+        {
+            let p = path.with_file_name(format!("{}-{n:05}.png", path.file_stem().and_then(|s| s.to_str()).unwrap_or("shot")));
+            if let Err(e) = save_png(&p, &dc.bus.pvr.scan_out(&dc.bus.vram)) {
+                eprintln!("orange-test: {}: {e}", p.display());
+                return ExitCode::from(2);
+            }
+        }
     }
     if bench {
         let secs = t0.elapsed().as_secs_f64();
