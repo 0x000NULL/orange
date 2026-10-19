@@ -64,6 +64,9 @@ pub struct Machine {
     pub watch_skip: u64,
     /// Writes into RAM inside `watch` as (PC, address, value), the first 256 (diagnostics).
     pub watch_writes: Vec<(u32, u32, u32)>,
+    /// When set, every write into area 4 (the tile accelerator's input) as (address, value), in
+    /// order (diagnostics: the TA stream a title sends, for observed-from-title notes).
+    pub ta_dump: Option<Vec<(u32, u32)>>,
     /// The instruction being run, kept up to date only while `watch` is set.
     pub watch_pc: u32,
 }
@@ -117,6 +120,7 @@ impl Machine {
             watch_skip: 0,
             watch_writes: Vec::new(),
             watch_pc: 0,
+            ta_dump: None,
         }
     }
 
@@ -234,6 +238,11 @@ impl Machine {
                 self.pvr.set_reg(a & !3, v);
             }
             _ => {
+                if a >> 26 == 4
+                    && let Some(d) = self.ta_dump.as_mut()
+                {
+                    d.push((a, v));
+                }
                 self.unmodelled += 1;
                 self.log_access(a, Some(v));
                 self.regs.insert(a, v);

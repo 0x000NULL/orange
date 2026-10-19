@@ -1,4 +1,4 @@
-//! `orange-test <disc> [--frames N] [--tty] [--expect TEXT] [--trace] [--bench] [--regs] [--shot PNG] [--pcs]`: boot a disc headless and
+//! `orange-test <disc> [--frames N] [--tty] [--expect TEXT] [--trace] [--bench] [--regs] [--shot PNG] [--ta-dump FILE] [--pcs|--pcs-full|--pcs-exc] [--watch LO-HI[@N]] [--peek ADDR]`: boot a disc headless and
 //! check it. Exit 0 = pass, 1 = a check failed, 2 = an error.
 
 use std::path::PathBuf;
@@ -20,6 +20,7 @@ fn main() -> ExitCode {
     let mut watch_skip = 0u64;
     let mut peeks: Vec<u32> = Vec::new();
     let mut shot: Option<PathBuf> = None;
+    let mut ta_dump: Option<PathBuf> = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => match args.next().and_then(|v| v.parse().ok()) {
@@ -58,6 +59,10 @@ fn main() -> ExitCode {
                 }
                 None => return usage("--watch needs LO-HI[@N] (hex physical addresses; skip N accesses)"),
             },
+            "--ta-dump" => match args.next() {
+                Some(p) => ta_dump = Some(PathBuf::from(p)),
+                None => return usage("--ta-dump needs a path"),
+            },
             "--shot" => match args.next() {
                 Some(p) => shot = Some(PathBuf::from(p)),
                 None => return usage("--shot needs a path"),
@@ -76,6 +81,9 @@ fn main() -> ExitCode {
     };
     if trace && let Some(m) = &dc.hle.meta {
         eprintln!("IP.BIN: {:?} boot file {:?} areas {:?}", m.title, m.boot_file, m.areas);
+    }
+    if ta_dump.is_some() {
+        dc.bus.ta_dump = Some(Vec::new());
     }
     if pcs {
         dc.pc_ring = Some(orange_core::PcRing { freeze_on_exception: pcs_exc, ..Default::default() });
@@ -159,6 +167,17 @@ fn main() -> ExitCode {
             }
         }
     }
+    if let (Some(path), Some(d)) = (&ta_dump, &dc.bus.ta_dump) {
+        // little-endian (address, value) pairs
+        let bytes: Vec<u8> = d.iter().flat_map(|(a, v)| a.to_le_bytes().into_iter().chain(v.to_le_bytes())).collect();
+        if let Err(e) = std::fs::write(path, bytes) {
+            eprintln!("orange-test: {}: {e}", path.display());
+            return ExitCode::from(2);
+        }
+        if trace {
+            eprintln!("ta-dump {} writes -> {}", d.len(), path.display());
+        }
+    }
     if let Some(path) = &shot {
         let f = dc.bus.pvr.scan_out(&dc.bus.vram);
         if let Err(e) = save_png(path, &f) {
@@ -182,7 +201,7 @@ fn main() -> ExitCode {
 
 fn usage(why: &str) -> ExitCode {
     eprintln!(
-        "orange-test: {why}\nusage: orange-test <disc> [--frames N] [--tty] [--expect TEXT] [--trace] [--bench] [--regs] [--shot PNG] [--pcs]"
+        "orange-test: {why}\nusage: orange-test <disc> [--frames N] [--tty] [--expect TEXT] [--trace] [--bench] [--regs] [--shot PNG] [--ta-dump FILE] [--pcs|--pcs-full|--pcs-exc] [--watch LO-HI[@N]] [--peek ADDR]"
     );
     ExitCode::from(2)
 }
