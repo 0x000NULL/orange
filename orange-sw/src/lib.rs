@@ -31,10 +31,24 @@ pub struct Vertex {
     pub z: f32,
     /// RGBA, 0..1.
     pub color: [f32; 4],
+    /// Texture coordinates (0..1 across the texture), used when the triangle is textured.
+    pub uv: [f32; 2],
 }
 
+/// A triangle and, when textured, its texture.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Tri(pub [Vertex; 3]);
+pub struct Tri(pub [Vertex; 3], pub Option<texture::Texture>);
+
+impl Tri {
+    /// An untextured triangle.
+    pub fn new(v: [Vertex; 3]) -> Self {
+        Tri(v, None)
+    }
+}
+
+/// The colour encoding of every textured polygon drawn (**provisional**, one constant: no two
+/// titles have yet told ARGB1555, RGB565 and ARGB4444 apart; CLEAN-ROOM "Texture order").
+pub const PROVISIONAL_ENCODING: texture::Encoding = texture::Encoding::Argb1555;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum DepthCompare {
@@ -108,7 +122,11 @@ impl Target {
 /// Ours, provisional until titles show otherwise: lists 0 and 4 are drawn as opaque, list 2 as
 /// translucent, lists 1 and 3 not at all; each strip as triangles (0,1,2), (1,2,3), ...; colour
 /// from the vertex's ARGB word; z as given, larger nearer; a black background at depth 0.
-/// **Textures are not sampled yet:** a textured polygon is drawn in its vertex colour.
+/// Textured polygons (global word 0 bit 3): texture word 3 bits 20-0 x 8 = the address, TSP word 2
+/// bits 2-0 and 5-3 = width and height as 8 << n (both observed; SA2's 64x512 decodes with them),
+/// twiddled (confirmed), in `PROVISIONAL_ENCODING`; the texel modulates the vertex colour
+/// (**hypothesis**). A polygon with texture word bit 30 set is drawn in its vertex colour (its
+/// layout, possibly VQ, is not settled).
 pub fn scene_from_job(job: &orange_core::pvr::RenderJob) -> (Scene, Target) {
     let mut scene =
         Scene { width: job.width as usize, height: job.height as usize, background: [0.0, 0.0, 0.0, 1.0], ..Default::default() };
@@ -118,13 +136,20 @@ pub fn scene_from_job(job: &orange_core::pvr::RenderJob) -> (Scene, Target) {
             2 => &mut scene.translucent,
             _ => continue,
         };
+        let tex = (poly.textured && poly.words[3] & 1 << 30 == 0).then(|| texture::Texture {
+            addr: (poly.words[3] & 0x1F_FFFF) << 3,
+            width: 8 << (poly.words[2] & 7),
+            height: 8 << (poly.words[2] >> 3 & 7),
+            encoding: PROVISIONAL_ENCODING,
+            twiddled: true,
+        });
         for strip in &poly.strips {
             for w in strip.windows(3) {
                 let v = |t: &orange_core::pvr::ta::Vertex| {
                     let c = |s: u32| (t.base >> s & 0xFF) as f32 / 255.0;
-                    Vertex { x: t.x, y: t.y, z: t.z, color: [c(16), c(8), c(0), c(24)] }
+                    Vertex { x: t.x, y: t.y, z: t.z, color: [c(16), c(8), c(0), c(24)], uv: [t.u, t.v] }
                 };
-                into.push(Tri([v(&w[0]), v(&w[1]), v(&w[2])]));
+                into.push(Tri([v(&w[0]), v(&w[1]), v(&w[2])], tex));
             }
         }
     }
@@ -149,16 +174,16 @@ pub fn render(scene: &Scene, vram: &mut [u8], target: &Target) {
             let (x0, y0) = (tx * TILE, ty * TILE);
             color.fill(scene.background);
             depth.fill(scene.clear_depth);
-            render_tile(scene, x0, y0, &mut color, &mut depth);
+            render_tile(scene, vram, x0, y0, &mut color, &mut depth);
             write_tile(scene, vram, target, bpp, x0, y0, &color);
         }
     }
 }
 
 /// The ISP and TSP for one tile: opaque surfaces, then translucent ones back to front.
-fn render_tile(scene: &Scene, x0: usize, y0: usize, color: &mut [[f32; 4]], depth: &mut [f32]) {
+fn render_tile(scene: &Scene, vram: &[u8], x0: usize, y0: usize, color: &mut [[f32; 4]], depth: &mut [f32]) {
     for t in &scene.opaque {
-        raster(t, x0, y0, |i, z, c| {
+        raster(t, vram, x0, y0, |i, z, c| {
             if scene.compare.passes(z, depth[i]) {
                 depth[i] = z;
                 color[i] = c;
@@ -171,7 +196,7 @@ fn render_tile(scene: &Scene, x0: usize, y0: usize, color: &mut [[f32; 4]], dept
     // per pixel: every translucent fragment in front of the opaque depth, sorted back to front
     let mut frags: Vec<Vec<(f32, [f32; 4])>> = vec![Vec::new(); TILE * TILE];
     for t in &scene.translucent {
-        raster(t, x0, y0, |i, z, c| {
+        raster(t, vram, x0, y0, |i, z, c| {
             if scene.compare.passes(z, depth[i]) {
                 frags[i].push((z, c));
             }
@@ -195,8 +220,10 @@ fn render_tile(scene: &Scene, x0: usize, y0: usize, color: &mut [[f32; 4]], dept
 }
 
 /// Calls `f(index in tile, depth, colour)` for each pixel of the tile at (x0, y0) whose centre the
-/// triangle covers (the top-left fill rule, so shared edges are drawn once).
-fn raster(t: &Tri, x0: usize, y0: usize, mut f: impl FnMut(usize, f32, [f32; 4])) {
+/// triangle covers (the top-left fill rule, so shared edges are drawn once). A textured triangle's
+/// colour is its texel times the vertex colour; u, v are interpolated perspective-correct with the
+/// TA's z taken as 1/w (**hypothesis**, US6906715's depth is 1/w-like; linear when z is 0).
+fn raster(t: &Tri, vram: &[u8], x0: usize, y0: usize, mut f: impl FnMut(usize, f32, [f32; 4])) {
     let [a, b, c] = t.0;
     let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
     if area == 0.0 {
@@ -238,6 +265,19 @@ fn raster(t: &Tri, x0: usize, y0: usize, mut f: impl FnMut(usize, f32, [f32; 4])
             for (k, v) in col.iter_mut().enumerate() {
                 *v = a.color[k] * l0 + b.color[k] * l1 + c.color[k] * l2;
             }
+            if let Some(tex) = &t.1 {
+                let (q0, q1, q2) = (l0 * a.z, l1 * b.z, l2 * c.z);
+                let q = q0 + q1 + q2;
+                let (u, v) = if q != 0.0 {
+                    ((a.uv[0] * q0 + b.uv[0] * q1 + c.uv[0] * q2) / q, (a.uv[1] * q0 + b.uv[1] * q1 + c.uv[1] * q2) / q)
+                } else {
+                    (a.uv[0] * l0 + b.uv[0] * l1 + c.uv[0] * l2, a.uv[1] * l0 + b.uv[1] * l1 + c.uv[1] * l2)
+                };
+                let texel = tex.sample(vram, u, v);
+                for (k, v) in col.iter_mut().enumerate() {
+                    *v *= texel[k];
+                }
+            }
             f((y - y0) * TILE + (x - x0), z, col);
         }
     }
@@ -271,7 +311,7 @@ mod tests {
     use super::*;
 
     fn v(x: f32, y: f32, z: f32, color: [f32; 4]) -> Vertex {
-        Vertex { x, y, z, color }
+        Vertex { x, y, z, color, uv: [0.0; 2] }
     }
     const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
     const BLUE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
@@ -286,9 +326,36 @@ mod tests {
     }
 
     #[test]
+    fn a_textured_quad_samples_its_texture_and_modulates_the_vertex_colour() {
+        // an 8x8 twiddled texture at 80000h in the provisional encoding: left half blue, right red
+        let mut vram = vec![0u8; 8 << 20];
+        let (blue, red) = (0x801Fu16, 0xFC00u16); // ARGB1555, opaque
+        for y in 0..8 {
+            for x in 0..8 {
+                let at = 0x8_0000 + 2 * texture::twiddle(x, y) as usize;
+                let t = if x < 4 { blue } else { red };
+                for (j, b) in t.to_le_bytes().iter().enumerate() {
+                    vram[orange_core::pvr::vram64_to_32(at + j)] = *b;
+                }
+            }
+        }
+        let tex = texture::Texture { addr: 0x8_0000, width: 8, height: 8, encoding: PROVISIONAL_ENCODING, twiddled: true };
+        let grey = [0.5, 0.5, 0.5, 1.0];
+        let p = |x: f32, y: f32, u: f32, w: f32| Vertex { x, y, z: 1.0, color: grey, uv: [u, w] };
+        let mut s = scene(64, 64);
+        s.opaque.push(Tri([p(0.0, 0.0, 0.0, 0.0), p(64.0, 0.0, 1.0, 0.0), p(0.0, 64.0, 0.0, 1.0)], Some(tex)));
+        s.opaque.push(Tri([p(64.0, 0.0, 1.0, 0.0), p(64.0, 64.0, 1.0, 1.0), p(0.0, 64.0, 0.0, 1.0)], Some(tex)));
+        let t = Target::from_regs(1, 64 * 2 / 8, 0x1000);
+        render(&s, &mut vram, &t);
+        // RGB565 of half blue and half red
+        assert_eq!(px565(&vram, &t, 8, 32), 0x0010, "left: blue x 0.5");
+        assert_eq!(px565(&vram, &t, 56, 32), 0x8000, "right: red x 0.5");
+    }
+
+    #[test]
     fn a_triangle_over_the_background_in_rgb565() {
         let mut s = scene(64, 64);
-        s.opaque.push(Tri([v(0.0, 0.0, 1.0, RED), v(64.0, 0.0, 1.0, RED), v(0.0, 64.0, 1.0, RED)]));
+        s.opaque.push(Tri::new([v(0.0, 0.0, 1.0, RED), v(64.0, 0.0, 1.0, RED), v(0.0, 64.0, 1.0, RED)]));
         let t = Target::from_regs(1, 64 * 2 / 8, 0x1000);
         let mut vram = vec![0u8; 1 << 20];
         render(&s, &mut vram, &t);
@@ -299,7 +366,7 @@ mod tests {
     #[test]
     fn the_nearer_surface_wins_with_greater() {
         let mut s = scene(32, 32);
-        let full = |z: f32, c| Tri([v(-1.0, -1.0, z, c), v(100.0, -1.0, z, c), v(-1.0, 100.0, z, c)]);
+        let full = |z: f32, c| Tri::new([v(-1.0, -1.0, z, c), v(100.0, -1.0, z, c), v(-1.0, 100.0, z, c)]);
         s.opaque.push(full(2.0, BLUE));
         s.opaque.push(full(1.0, RED)); // farther with "greater": hidden
         let t = Target::from_regs(1, 32 * 2 / 8, 0);
@@ -315,8 +382,8 @@ mod tests {
         let mut s = scene(64, 64);
         s.background = [0.0, 0.0, 0.0, 1.0];
         let w = [1.0, 1.0, 1.0, 0.5];
-        s.translucent.push(Tri([v(10.0, 10.0, 1.0, w), v(54.0, 10.0, 1.0, w), v(10.0, 54.0, 1.0, w)]));
-        s.translucent.push(Tri([v(54.0, 10.0, 1.0, w), v(54.0, 54.0, 1.0, w), v(10.0, 54.0, 1.0, w)]));
+        s.translucent.push(Tri::new([v(10.0, 10.0, 1.0, w), v(54.0, 10.0, 1.0, w), v(10.0, 54.0, 1.0, w)]));
+        s.translucent.push(Tri::new([v(54.0, 10.0, 1.0, w), v(54.0, 54.0, 1.0, w), v(10.0, 54.0, 1.0, w)]));
         let t = Target::from_regs(6, 64 * 4 / 8, 0);
         let mut vram = vec![0u8; 1 << 20];
         render(&s, &mut vram, &t);
@@ -332,7 +399,7 @@ mod tests {
     fn translucent_layers_blend_back_to_front() {
         let mut s = scene(32, 32);
         s.background = [0.0, 0.0, 0.0, 1.0];
-        let full = |z: f32, c| Tri([v(-1.0, -1.0, z, c), v(100.0, -1.0, z, c), v(-1.0, 100.0, z, c)]);
+        let full = |z: f32, c| Tri::new([v(-1.0, -1.0, z, c), v(100.0, -1.0, z, c), v(-1.0, 100.0, z, c)]);
         // given nearest first: the sort must still draw red (nearer, z 2) over green (z 1)
         s.translucent.push(full(2.0, [1.0, 0.0, 0.0, 0.5]));
         s.translucent.push(full(1.0, [0.0, 1.0, 0.0, 0.5]));
@@ -346,7 +413,7 @@ mod tests {
 
     #[test]
     fn equal_depths_blend_in_submission_order() {
-        let full = |c| Tri([v(-1.0, -1.0, 1.0, c), v(100.0, -1.0, 1.0, c), v(-1.0, 100.0, 1.0, c)]);
+        let full = |c| Tri::new([v(-1.0, -1.0, 1.0, c), v(100.0, -1.0, 1.0, c), v(-1.0, 100.0, 1.0, c)]);
         let (red, green) = ([1.0, 0.0, 0.0, 0.5], [0.0, 1.0, 0.0, 0.5]);
         for (order, want) in [([red, green], (0x40, 0x80)), ([green, red], (0x80, 0x40))] {
             for compare in [DepthCompare::Greater, DepthCompare::Less] {
