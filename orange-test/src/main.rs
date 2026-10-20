@@ -712,7 +712,8 @@ fn tex_roughness(vram: &[u8], addr: u32, w: u32, h: u32, vq: bool) -> String {
         .collect();
     let all = r.iter().map(|(n, v)| format!("{n} {v:.4}")).collect::<Vec<_>>().join(" ");
     r.sort_by(|a, b| a.1.total_cmp(&b.1));
-    let verdict = if r[0].1 * 1.5 <= r[1].1 { format!("decisive: {}", r[0].0) } else { "inconclusive".to_string() };
+    // a flat texture gives 0 for every encoding: nothing to compare
+    let verdict = if r[1].1 > 0.0 && r[0].1 * 1.5 <= r[1].1 { format!("decisive: {}", r[0].0) } else { "inconclusive".to_string() };
     format!("{all}: {verdict}")
 }
 
@@ -903,6 +904,7 @@ mod tests {
                         let n = 0.04;
                         [1.0, w(1.3, 0.4, 0.0) + n * noise(), w(0.5, 1.7, 1.0) + n * noise(), w(2.1, 1.1, 2.0) + n * noise()]
                     }
+                    "flat" => [1.0, 0.8, 0.4, 0.2],
                     _ => {
                         let on = (x % 16 < 10) && (y % 16 < 12) && ((x / 16 + y / 16) % 3 != 0) && (x % 4 != 1 || y % 16 < 3);
                         if on { [1.0, 1.0, 1.0, 1.0] } else { [0.0, 0.0, 0.0, 0.0] }
@@ -947,14 +949,16 @@ mod tests {
         // the control (2026-10-20): decisive and right on gradients and photo-like
         // fields, allowed to be inconclusive on flat glyphs
         let mut vram = vec![0u8; 8 << 20];
-        for kind in ["gradient", "photo", "glyphs"] {
+        for kind in ["gradient", "photo", "glyphs", "flat"] {
             let tex = synthetic(kind);
             for e in ["1555", "565", "4444"] {
                 let texels: Vec<u32> = tex.iter().map(|&c| encode(e, c)).collect();
                 upload(&mut vram, 0x10_0000, &texels);
                 let r = tex_roughness(&vram, 0x10_0000, 128, 128, false);
                 println!("control {kind} as {e}: {r}");
-                if kind != "glyphs" {
+                if kind == "flat" {
+                    assert!(r.ends_with("inconclusive"), "{kind} as {e}: {r}");
+                } else if kind != "glyphs" {
                     assert!(r.ends_with(&format!("decisive: {e}")), "{kind} as {e}: {r}");
                 } else {
                     assert!(r.ends_with("inconclusive") || r.ends_with(&format!("decisive: {e}")), "{kind} as {e}: {r}");
