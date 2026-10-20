@@ -59,6 +59,8 @@ pub struct PcRing {
     pub freeze_enter: Option<(u32, u32, u64)>,
     /// With `freeze_enter`: instructions to keep recording after the entry (`+N`).
     pub enter_after: u32,
+    /// With `freeze_enter`: entries to let pass before the one that counts (`#K` = K - 1).
+    pub enter_skip: u32,
     /// Instructions run since the entry.
     pub since_enter: Option<u32>,
     /// Instructions run since the watched access (the ring freezes `AFTER_HIT` later).
@@ -166,7 +168,13 @@ impl Dreamcast {
                     let from_ram = self.cpu.cur_pc & 0x1C00_0000 == 0x0C00_0000 && self.cpu.cur_pc & 0x00FF_FFFF >= 0x1_0000;
                     self.field >= from && inside(self.cpu.pc) && !inside(self.cpu.cur_pc) && from_ram
                 });
-                // --pcs-enter ...+N: keep recording N instructions past the entry
+                // --pcs-enter ...#K: the K-th entry; ...+N: keep recording N instructions past it
+                let entered = if entered && r.since_enter.is_none() && r.enter_skip > 0 {
+                    r.enter_skip -= 1;
+                    false
+                } else {
+                    entered
+                };
                 if entered && r.since_enter.is_none() {
                     r.since_enter = Some(0);
                 } else if let Some(n) = r.since_enter.as_mut() {

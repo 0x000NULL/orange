@@ -19,6 +19,7 @@ fn main() -> ExitCode {
     let mut pcs_code = None;
     let mut pcs_enter: Option<(u32, u32, u64)> = None;
     let mut pcs_enter_after = 0u32;
+    let mut pcs_enter_skip = 0u32;
     let mut watch: Option<(u32, u32)> = None;
     let mut watch_skip = 0u64;
     let mut watch_w = false;
@@ -57,17 +58,24 @@ fn main() -> ExitCode {
             },
             "--pcs-enter" => match args.next().and_then(|v| {
                 let (v, after) = v.split_once('+').map_or((v.as_str(), "0"), |(v, n)| (v, n));
+                let (v, nth) = v.split_once('#').map_or((v, "1"), |(v, k)| (v, k));
                 let (range, from) = v.split_once('@').map_or((v, "0"), |(r, f)| (r, f));
                 let (lo, hi) = parse_range(range)?;
-                Some(((lo, hi, from.parse::<u64>().ok()?), after.parse::<u32>().ok()?))
+                let nth = nth.parse::<u32>().ok().filter(|&k| k >= 1)?;
+                Some(((lo, hi, from.parse::<u64>().ok()?), nth, after.parse::<u32>().ok()?))
             }) {
-                Some((e, after)) => {
+                Some((e, nth, after)) => {
                     pcs = true;
                     pcs_full = true;
                     pcs_enter = Some(e);
+                    pcs_enter_skip = nth - 1;
                     pcs_enter_after = after.min(orange_core::PcRing::LEN as u32 - 1);
                 }
-                None => return usage("--pcs-enter needs LO-HI[@FIELD][+N] (hex PCs; from that field on; N instructions past the entry)"),
+                None => {
+                    return usage(
+                        "--pcs-enter needs LO-HI[@FIELD][#K][+N] (hex PCs; from that field on; the K-th entry; N instructions past it)",
+                    );
+                }
             },
             "--pcs-full" => {
                 pcs = true;
@@ -148,6 +156,7 @@ fn main() -> ExitCode {
             exception_code: pcs_code,
             freeze_enter: pcs_enter,
             enter_after: pcs_enter_after,
+            enter_skip: pcs_enter_skip,
             ..Default::default()
         });
     }
