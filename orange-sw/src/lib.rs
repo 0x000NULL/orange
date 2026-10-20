@@ -46,6 +46,20 @@ impl Tri {
     }
 }
 
+/// Texture sampling, off by default (2026-10-20): it stays off until two titles
+/// settle the encoding and a fresh contact sheet is reviewed; diagnostics turn it on
+/// (`orange-test --texturing`). One switch for every title, never per texture code.
+static TEXTURING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Turns texture sampling on or off for every render that follows.
+pub fn set_texturing(on: bool) {
+    TEXTURING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn texturing() -> bool {
+    TEXTURING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The colour encoding of every textured polygon drawn (**provisional**, one constant: no two
 /// titles have yet told ARGB1555, RGB565 and ARGB4444 apart; CLEAN-ROOM "Texture order").
 pub const PROVISIONAL_ENCODING: texture::Encoding = texture::Encoding::Argb1555;
@@ -122,7 +136,8 @@ impl Target {
 /// Ours, provisional until titles show otherwise: lists 0 and 4 are drawn as opaque, list 2 as
 /// translucent, lists 1 and 3 not at all; each strip as triangles (0,1,2), (1,2,3), ...; colour
 /// from the vertex's ARGB word; z as given, larger nearer; a black background at depth 0.
-/// Textured polygons (global word 0 bit 3): texture word 3 bits 20-0 x 8 = the address, TSP word 2
+/// With texturing on (`set_texturing`; off by default, so textured polygons are drawn in their
+/// vertex colour), textured polygons (global word 0 bit 3): texture word 3 bits 20-0 x 8 = the address, TSP word 2
 /// bits 2-0 and 5-3 = width and height as 8 << n (both observed; SA2's 64x512 decodes with them),
 /// twiddled (confirmed), in `PROVISIONAL_ENCODING`; the texel modulates the vertex colour
 /// (**hypothesis**). A polygon with texture word bit 30 set is drawn in its vertex colour (its
@@ -136,7 +151,7 @@ pub fn scene_from_job(job: &orange_core::pvr::RenderJob) -> (Scene, Target) {
             2 => &mut scene.translucent,
             _ => continue,
         };
-        let tex = (poly.textured && poly.words[3] & 1 << 30 == 0).then(|| texture::Texture {
+        let tex = (texturing() && poly.textured && poly.words[3] & 1 << 30 == 0).then(|| texture::Texture {
             addr: (poly.words[3] & 0x1F_FFFF) << 3,
             width: 8 << (poly.words[2] & 7),
             height: 8 << (poly.words[2] >> 3 & 7),
@@ -430,6 +445,27 @@ mod tests {
                 assert_eq!((p >> 16 & 0xFF, p >> 8 & 0xFF), want, "{compare:?}");
             }
         }
+    }
+
+    #[test]
+    fn texturing_is_off_by_default() {
+        // a textured polygon (word 0 bit 3, a bit-30-clear texture word) from a render job
+        use orange_core::pvr::{
+            RenderJob,
+            ta::{Poly, Vertex as TaVertex},
+        };
+        let corner = |x: f32, y: f32| TaVertex { x, y, z: 1.0, base: 0xFFFF_FFFF, ..Default::default() };
+        let poly = Poly {
+            list: 0,
+            words: [8, 0, 0x1B, 0x0008_0000],
+            textured: true,
+            strips: vec![vec![corner(0.0, 0.0), corner(8.0, 0.0), corner(0.0, 8.0)]],
+        };
+        let job = RenderJob { polys: vec![poly], width: 8, height: 8, ..Default::default() };
+        let (scene, _) = scene_from_job(&job);
+        assert!(!texturing(), "never set by a test");
+        assert_eq!(scene.opaque.len(), 1);
+        assert_eq!(scene.opaque[0].1, None, "drawn in its vertex colour, as before 602a3f0");
     }
 
     #[test]

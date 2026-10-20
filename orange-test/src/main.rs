@@ -90,6 +90,8 @@ fn main() -> ExitCode {
                 None => return usage("--peek needs a hex address"),
             },
             "--aram-reads" => aram_reads = true,
+            // orange-sw's texture sampling, off by default until the encoding is settled
+            "--texturing" => orange_sw::set_texturing(true),
             "--arm-watch" => match args.next().and_then(|v| parse_range(&v)) {
                 // sound RAM as the SH-4 sees it (00800000h-009FFFFFh), or as offsets
                 Some((lo, hi)) => arm_watch = Some((lo & 0x1F_FFFF, hi & 0x1F_FFFF)),
