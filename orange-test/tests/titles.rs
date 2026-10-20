@@ -7,7 +7,8 @@
 //! Every golden here is **interim, untextured (texturing off by default)**: reviewed 2026-10-20;
 //! each changes once, when texturing goes on by default, and that change gets its own review.
 
-use orange_test::{boot_and_render, frame_sha1};
+use orange_core::maple::BUTTON_START;
+use orange_test::{boot_and_render_pressing, frame_sha1};
 use std::path::PathBuf;
 
 fn disc(rel: &str) -> Option<PathBuf> {
@@ -16,11 +17,15 @@ fn disc(rel: &str) -> Option<PathBuf> {
 }
 
 fn golden(rel: &str, fields: u32, want: &str) {
+    golden_pressing(rel, fields, &[], want);
+}
+
+fn golden_pressing(rel: &str, fields: u32, presses: &[(u16, u32, u32)], want: &str) {
     let Some(path) = disc(rel) else {
         eprintln!("skipped: {rel} not under ORANGE_ROMS");
         return;
     };
-    let dc = boot_and_render(&path, fields).unwrap();
+    let dc = boot_and_render_pressing(&path, fields, presses).unwrap();
     let (sha, w, h) = frame_sha1(&dc);
     assert_eq!((sha.as_str(), w, h), (want, 640, 480), "{rel} at field {fields}");
 }
@@ -49,8 +54,23 @@ fn soulcalibur_title_screen_interim_untextured() {
     golden("Soulcalibur (USA)/Soulcalibur (USA).chd", 900, "fbea56808258a2acf3aacb0c9f0c102a2a38bc1f");
 }
 
+/// Crazy Taxi's pre-title logo screen (the flame logo without the press-start text; it waits for
+/// Start here). Relabelled 2026-10-20: first pinned as the title screen.
 #[test]
 #[cfg_attr(debug_assertions, ignore = "title runs need --release")]
-fn crazy_taxi_title_screen_interim_untextured() {
+fn crazy_taxi_pre_title_logo_screen_interim_untextured() {
     golden("Crazy Taxi (USA)/Crazy Taxi (USA).chd", 900, "39ca08d1f376962c2441169f56e879538855b391");
+}
+
+/// Crazy Taxi's title screen (the flame logo, "PRESS START BUTTON" and the copyright line), reached
+/// by holding Start over fields 1000-1010 from the pre-title logo screen; the same hash 1700-1800.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "title runs need --release")]
+fn crazy_taxi_title_screen_after_start_interim_untextured() {
+    golden_pressing(
+        "Crazy Taxi (USA)/Crazy Taxi (USA).chd",
+        1700,
+        &[(BUTTON_START, 1000, 1010)],
+        "7b79cae73cef4f8efedef081ea4751bdfe47cc23",
+    );
 }

@@ -27,9 +27,16 @@ pub fn boot_and_run(path: &Path, fields: u32) -> Result<Dreamcast, String> {
 /// Boots a disc image with orange-sw rendering each STARTRENDER (as the `orange-test` CLI does) and
 /// runs `fields` fields: what title goldens hash.
 pub fn boot_and_render(path: &Path, fields: u32) -> Result<Dreamcast, String> {
+    boot_and_render_pressing(path, fields, &[])
+}
+
+/// `boot_and_render` holding port-A buttons over fields: (`maple::BUTTON_*`, first, last), counted
+/// from 1 as `orange-test --press` counts them.
+pub fn boot_and_render_pressing(path: &Path, fields: u32, presses: &[(u16, u32, u32)]) -> Result<Dreamcast, String> {
     let mut dc = Dreamcast::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     dc.render_hook = Some(Box::new(orange_sw::render_job));
-    for _ in 0..fields {
+    for n in 1..=fields {
+        dc.bus.maple.pressed = presses.iter().filter(|(_, from, to)| (*from..=*to).contains(&n)).fold(0, |m, (b, _, _)| m | b);
         dc.run_field();
     }
     Ok(dc)
