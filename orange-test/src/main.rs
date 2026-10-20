@@ -294,6 +294,7 @@ fn main() -> ExitCode {
         }
         let census = census.borrow();
         eprintln!("{census}");
+        eprintln!("ta skipped {}", dc.bus.pvr.ta.skipped);
         // each texture, with how many bytes of its 16-bit span in video RAM are non-zero (whether
         // anything was uploaded there)
         for (&(addr, w, h, bits), n) in census.seen.iter().take(32) {

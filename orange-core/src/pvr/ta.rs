@@ -22,6 +22,7 @@
 //!   (kind 7) carries x, y and z as floats in words 1-3; bit 28 of word 0 ends a strip, and each
 //!   strip is drawn as triangles (0,1,2), (1,2,3), .... Untextured vertices carry a packed ARGB
 //!   colour in word 6; textured ones u and v as floats in words 4-5 and colours in words 6-7.
+//!   Word-0 bit 2 admits the same layout (hypothesis, determined by testing; `parsed_type`).
 //!   Global types whose vertices are 64 bytes (seen as continuation packets) are not parsed yet:
 //!   their vertices are counted in `skipped`, not drawn.
 //!
@@ -78,10 +79,13 @@ pub struct Ta {
 }
 
 /// Word-0 bits of a global packet whose vertex layout has been observed (32-byte vertices):
-/// RE:CV's 828C0002h and 828C000Ah differ only in bit 3 (the texture); anything with other low
-/// bits (0-7 beside 1 and 3) is not parsed yet.
+/// RE:CV's 828C0002h and 828C000Ah differ only in bit 3 (the texture). **Hypothesis (2026-10-20,
+/// adopted): bit 2 admits the same 32-byte vertex layout, determined by testing with word 0 =
+/// 828C000Eh** (its vertices carry x, y, z in words 1-3, u, v floats in 4-5, a colour in 6 and 0
+/// in 7, as the parsed textured layout does); what bit 2 means is not known. Anything with other
+/// low bits (0-7 beside 1, 2 and 3) is not parsed yet.
 fn parsed_type(w0: u32) -> bool {
-    w0 & 0xF5 == 0
+    w0 & 0xF1 == 0
 }
 
 impl Ta {
@@ -207,5 +211,23 @@ mod tests {
         send(&mut ta, [0x8280_0010, 0, 0, 0, 0, 0, 0, 0]);
         send(&mut ta, vtx(true, 0.0, 0.0, 1.0, 0));
         assert_eq!((ta.skipped, ta.polys[1].strips.len()), (1, 0));
+    }
+
+    #[test]
+    fn bit_2_admits_the_same_textured_layout() {
+        // Shenmue's word pattern (observed: word 0 828C000Eh) on our own data: a textured quad
+        let mut ta = Ta::default();
+        send(&mut ta, [0x828C_000E, 0, 0, 0x5000_1000, !0, !0, !0, !0]);
+        let uv = [(0.0f32, 1.0f32), (1.0, 1.0), (0.0, 0.5), (1.0, 0.5)];
+        for (i, (u, v)) in uv.into_iter().enumerate() {
+            let w0 = if i == 3 { 0xF000_0000 } else { 0xE000_0000 };
+            let (x, y) = ((i & 1) as f32 * 8.0, (i >> 1) as f32 * 4.0);
+            send(&mut ta, [w0, x.to_bits(), y.to_bits(), 2f32.to_bits(), u.to_bits(), v.to_bits(), !0, 0]);
+        }
+        send(&mut ta, [0; 8]);
+        let p = &ta.polys[0];
+        assert_eq!((ta.skipped, p.list, p.textured, p.strips.len(), p.strips[0].len()), (0, 2, true, 1, 4));
+        let s = &p.strips[0];
+        assert_eq!((s[2].x, s[2].y, s[2].u, s[2].v, s[2].base), (0.0, 4.0, 0.0, 0.5, !0));
     }
 }

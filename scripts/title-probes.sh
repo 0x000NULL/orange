@@ -45,6 +45,7 @@ probe() {
     echo "gd17 $(grep -c 'GD cmd 17 ' "$tmp/run.txt")"
     grep -m1 '^aica: running' "$tmp/run.txt"
     grep -m1 '^tex census' "$tmp/run.txt"
+    grep -m1 '^ta skipped' "$tmp/run.txt"
     [ -f "$tmp/frame.png" ] && echo "frame sha256 $(sha256sum "$tmp/frame.png" | cut -d' ' -f1)"
   } >"$log"
   chmod -R u+w "$tmp" && rm -rf "$tmp"
