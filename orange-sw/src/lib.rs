@@ -60,9 +60,19 @@ pub fn texturing() -> bool {
     TEXTURING.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// The colour encoding of every textured polygon drawn (**provisional**, one constant: no two
-/// titles have yet told ARGB1555, RGB565 and ARGB4444 apart; CLEAN-ROOM "Texture order").
+/// The colour encoding of textures whose code is not settled yet (**provisional**, one constant;
+/// `encoding_for` has the settled codes; CLEAN-ROOM).
 pub const PROVISIONAL_ENCODING: texture::Encoding = texture::Encoding::Argb1555;
+
+/// The colour encoding for texture word 3's code (bits 29-27): the settled ones, else
+/// `PROVISIONAL_ENCODING`. Settled (CLEAN-ROOM, two titles agreeing): code 1 = RGB565 (SA2 and
+/// Crazy Taxi, 2026-10-20).
+pub fn encoding_for(code: u32) -> texture::Encoding {
+    match code {
+        1 => texture::Encoding::Rgb565,
+        _ => PROVISIONAL_ENCODING,
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum DepthCompare {
@@ -139,7 +149,7 @@ impl Target {
 /// With texturing on (`set_texturing`; off by default, so textured polygons are drawn in their
 /// vertex colour), textured polygons (global word 0 bit 3): texture word 3 bits 20-0 x 8 = the address, TSP word 2
 /// bits 2-0 and 5-3 = width and height as 8 << n (both observed; SA2's 64x512 decodes with them),
-/// twiddled (confirmed), in `PROVISIONAL_ENCODING`; the texel modulates the vertex colour
+/// twiddled (confirmed), in `encoding_for` its code; the texel modulates the vertex colour
 /// (**hypothesis**). Bit 30 = VQ and bit 31 = mipmapped (settled; texture.rs), the full-size
 /// level only; a mipmapped texture that is VQ or not square (neither observed yet) is drawn in its
 /// vertex colour.
@@ -158,7 +168,7 @@ pub fn scene_from_job(job: &orange_core::pvr::RenderJob) -> (Scene, Target) {
             addr: ((w3 & 0x1F_FFFF) << 3) + if mip { texture::mip_offset(width) } else { 0 },
             width,
             height,
-            encoding: PROVISIONAL_ENCODING,
+            encoding: encoding_for(w3 >> 27 & 7),
             twiddled: true,
             vq,
         });
@@ -448,6 +458,14 @@ mod tests {
                 // the later submission is drawn last, on top
                 assert_eq!((p >> 16 & 0xFF, p >> 8 & 0xFF), want, "{compare:?}");
             }
+        }
+    }
+
+    #[test]
+    fn code_1_is_rgb565_and_the_others_stay_provisional() {
+        assert_eq!(encoding_for(1), texture::Encoding::Rgb565);
+        for code in [0, 2, 3, 4, 5, 6, 7] {
+            assert_eq!(encoding_for(code), PROVISIONAL_ENCODING, "code {code}");
         }
     }
 
