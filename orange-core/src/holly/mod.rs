@@ -25,6 +25,12 @@ pub const IST_RASTER_TOP: u32 = 1 << 4;
 /// enables that fits, and its handler (8C1E8A0Eh) writes 00080000h to clear it once per DMA
 /// (1025 clears for 1026 starts in 600 fields) while its state moves on (`bus::CH2_DMA_START`).
 pub const IST_CH2_DMA_END: u32 = 1 << 19;
+/// The end of a G2 DMA channel-0 transfer (**hypothesis**, determined by testing on a title, 2026-10-20:
+/// with bit 15 raised at its channel-0 end, its level-4 handler clears it and starts the next
+/// channel-0 transfer, ten in a chain; with 12, 13 it only clears, with 16, 17, 18 it clears and
+/// writes 0 to channel 1's, 2's, 3's enable respectively (supporting 16-18 = channels 1-3's ends,
+/// not adopted), and 14 it does not handle).
+pub const IST_G2_CH0_END: u32 = 1 << 15;
 /// The end of a render started by STARTRENDER (**hypothesis**, determined by testing on a title: the one bit
 /// its level-6 mask enables that no handler had touched once renders started; with it raised its
 /// handler at 8C1E891Ch writes 7 to 6900h once per render, clearing bits 0-2 together, and renders

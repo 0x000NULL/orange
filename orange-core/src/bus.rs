@@ -302,11 +302,15 @@ impl Machine {
             }
             a if crate::holly::g2dma::G2Dma::owns(a) => {
                 self.log_access(a, Some(v));
-                if let Some((g2, sys, len)) = self.g2dma.write(a, v) {
+                if let Some((ch, g2, sys, len)) = self.g2dma.write(a, v) {
                     self.aica.note(format!("cycle {} G2 DMA {sys:08X} -> {g2:08X} length {len:X}", self.onchip.now));
                     for i in (0..len).step_by(4) {
                         let w = self.read32(sys.wrapping_add(i));
                         self.write32(g2.wrapping_add(i), w);
+                    }
+                    if ch == 0 {
+                        self.holly.raise(crate::holly::IST_G2_CH0_END);
+                        self.update_irl();
                     }
                 }
             }
@@ -534,6 +538,29 @@ impl Bus for Machine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_g2_channel_0_transfer_copies_and_raises_bit_15() {
+        // as Soulcalibur does it (observed): addresses, length (bit 31 set), mode, enable, start
+        let mut m = Machine::new();
+        m.write32(0x8C00_3000, 0x1234_5678);
+        let regs = [(0x7800, 0x0080_0100), (0x7804, 0x0C00_3000), (0x7808, 0x8000_0004), (0x780C, 0), (0x7810, 5), (0x7814, 1)];
+        for (r, v) in regs {
+            m.write32(0xA05F_0000 + r, v);
+        }
+        assert_eq!(m.holly.status[0] & crate::holly::IST_G2_CH0_END, 0);
+        m.write32(0xA05F_7818, 1);
+        assert_eq!(m.read32(0xA080_0100), 0x1234_5678, "copied into sound RAM");
+        assert_eq!(m.read32(0xA05F_7818), 0, "start clears");
+        assert_ne!(m.holly.status[0] & crate::holly::IST_G2_CH0_END, 0, "bit 15");
+        // channel 1: copies, raises nothing (not observed)
+        m.write32(0xA05F_6900, crate::holly::IST_G2_CH0_END);
+        for (r, v) in regs {
+            m.write32(0xA05F_0020 + r, v);
+        }
+        m.write32(0xA05F_7838, 1);
+        assert_eq!(m.holly.status[0] & 0x0007_F000, 0);
+    }
 
     #[test]
     fn ch2_dma_feeds_the_ta_and_raises_bit_19() {

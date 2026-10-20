@@ -16,6 +16,6 @@ mvc2     | Marvel vs. Capcom 2 (USA)/Marvel vs. Capcom 2 (USA).chd | 900 | exit=
 ctaxi    | Crazy Taxi (USA)/Crazy Taxi (USA).chd | 900 | exit=0 unimpl=0 renders>=674 ch2>=2548 gd17>=113
 # Sega Rally 2 stops at an illegal instruction right after its entry (0WINCEOS.BIN)
 rally2   | Sega Rally 2 (USA)/Sega Rally 2 (USA).chd | 900 | exit=0
-soulcal  | Soulcalibur (USA)/Soulcalibur (USA).chd | 900 | exit=0 unimpl=0 renders>=129 ch2>=486 gd17>=28
+soulcal  | Soulcalibur (USA)/Soulcalibur (USA).chd | 900 | exit=0 unimpl=0 renders>=745 ch2>=2334 gd17>=28
 pstone2  | Power Stone 2 (USA)/Power Stone 2 (USA).chd | 900 | exit=0 unimpl=0 gd17>=12
 shenmue  | Shenmue (USA)/Shenmue (USA) (Disc 1).chd | 900 | exit=0 unimpl=0 renders>=1 ch2>=111 gd17>=193

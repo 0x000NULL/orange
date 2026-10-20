@@ -379,6 +379,9 @@ fn main() -> ExitCode {
         }
         let (sha, fw, fh) = orange_test::frame_sha1(&dc);
         eprintln!("frame sha1 {sha} {fw}x{fh}");
+        for (a, v) in &dc.bus.g2dma.log {
+            eprintln!("g2dma write {a:08X} = {v:08X}");
+        }
         let h = &dc.bus.holly;
         for b in 0..32 {
             if h.raised[b] + h.acked[b] > 0 {

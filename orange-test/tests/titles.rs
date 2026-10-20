@@ -48,10 +48,13 @@ fn sa2_intro_logo_interim_untextured() {
     golden(SA2, 2300, "d4895eb2cc6bca572600050061fb37b1692e075d");
 }
 
+/// Soulcalibur's title screen: the reviewed picture. First pinned at f900, where the title waited
+/// on a G2 DMA end that never came; with bit 15 (2026-10-20) it goes on, so the same picture is
+/// now a single field, 280, between a fade in and a fade out: timing-sensitive like SA2's f2300.
 #[test]
 #[cfg_attr(debug_assertions, ignore = "title runs need --release")]
 fn soulcalibur_title_screen_interim_untextured() {
-    golden("Soulcalibur (USA)/Soulcalibur (USA).chd", 900, "fbea56808258a2acf3aacb0c9f0c102a2a38bc1f");
+    golden("Soulcalibur (USA)/Soulcalibur (USA).chd", 280, "fbea56808258a2acf3aacb0c9f0c102a2a38bc1f");
 }
 
 /// Crazy Taxi's pre-title logo screen (the flame logo without the press-start text; it waits for
