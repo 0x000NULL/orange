@@ -24,6 +24,8 @@ fn main() -> ExitCode {
     let mut watch_skip = 0u64;
     let mut watch_w = false;
     let mut peeks: Vec<u32> = Vec::new();
+    let mut aram_reads = false;
+    let mut arm_watch: Option<(u32, u32)> = None;
     let mut shot: Option<PathBuf> = None;
     let mut shot_every: Option<u32> = None;
     let mut ta_dump: Option<PathBuf> = None;
@@ -84,6 +86,12 @@ fn main() -> ExitCode {
             "--peek" => match args.next().and_then(|v| u32::from_str_radix(&v, 16).ok()) {
                 Some(a) => peeks.push(a),
                 None => return usage("--peek needs a hex address"),
+            },
+            "--aram-reads" => aram_reads = true,
+            "--arm-watch" => match args.next().and_then(|v| parse_range(&v)) {
+                // sound RAM as the SH-4 sees it (00800000h-009FFFFFh), or as offsets
+                Some((lo, hi)) => arm_watch = Some((lo & 0x1F_FFFF, hi & 0x1F_FFFF)),
+                None => return usage("--arm-watch needs LO-HI (hex, sound RAM)"),
             },
             "--watch" => match args.next().and_then(|v| {
                 let (v, w) = v.strip_suffix(":w").map_or((v.as_str(), false), |v| (v, true));
@@ -172,6 +180,12 @@ fn main() -> ExitCode {
     for &a in &peeks {
         eprintln!("peek {a:08X} at boot: {:08X}", dc.bus.peek32(a));
     }
+    if aram_reads {
+        dc.bus.aram_reads = Some(Default::default());
+    }
+    if let Some((lo, hi)) = arm_watch {
+        dc.bus.aica.arm_watch = Some(orange_core::aica::ArmWatch { lo, hi, ..Default::default() });
+    }
     let t0 = std::time::Instant::now();
     let c0 = dc.cpu.cycles;
     for n in 1..=frames {
@@ -255,6 +269,19 @@ fn main() -> ExitCode {
     }
     for &a in &peeks {
         eprintln!("peek {a:08X} at the end: {:08X}", dc.bus.peek32(a));
+    }
+    if let Some(m) = &dc.bus.aram_reads {
+        let mut top: Vec<(&u32, &u64)> = m.iter().collect();
+        top.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+        for (a, n) in top.iter().take(12) {
+            eprintln!("aram read {a:08X} x{n}");
+        }
+    }
+    if let Some(w) = &dc.bus.aica.arm_watch {
+        eprintln!("arm watch {:06X}-{:06X}: {} writes", w.lo, w.hi, w.count);
+        for (pc, o, v) in &w.writes {
+            eprintln!("arm write {:08X} = {v:08X} by arm pc {pc:08X}", 0x0080_0000 + o);
+        }
     }
     for (pc, a, v) in &dc.bus.watch_writes {
         eprintln!("watch write {a:08X} = {v:08X} by {pc:08X}");

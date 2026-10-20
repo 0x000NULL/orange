@@ -49,6 +49,18 @@ pub struct Aica {
     pub log: Vec<String>,
     /// Writes into sound RAM by the SH-4 or its DMAC (not G2 DMA), for the timeline.
     pub cpu_writes: u64,
+    /// When set, the ARM's writes into this part of sound RAM (diagnostics).
+    pub arm_watch: Option<ArmWatch>,
+}
+
+/// The ARM's writes into sound RAM offsets `lo..=hi`: the first 256 as (ARM PC, offset, value),
+/// and how many there were.
+#[derive(Clone, Debug, Default)]
+pub struct ArmWatch {
+    pub lo: u32,
+    pub hi: u32,
+    pub writes: Vec<(u32, u32, u32)>,
+    pub count: u64,
 }
 
 /// At most this many addresses in `other` (a runaway ARM would otherwise log every fetch).
@@ -64,6 +76,7 @@ impl Default for Aica {
             cycles: 0,
             log: Vec::new(),
             cpu_writes: 0,
+            arm_watch: None,
         }
     }
 }
@@ -105,7 +118,7 @@ impl Aica {
             return;
         }
         let mut cpu = std::mem::take(&mut self.arm);
-        let mut bus = ArmBus { aram, other: &mut self.other, now: self.cycles, pc: 0 };
+        let mut bus = ArmBus { aram, other: &mut self.other, now: self.cycles, pc: 0, watch: self.arm_watch.as_mut() };
         while bus.now < target {
             bus.pc = cpu.pc();
             let before = bus.now;
@@ -125,6 +138,7 @@ struct ArmBus<'a> {
     other: &'a mut BTreeMap<u32, Access>,
     now: u64,
     pc: u32,
+    watch: Option<&'a mut ArmWatch>,
 }
 
 impl ArmBus<'_> {
@@ -166,6 +180,14 @@ impl ArmBus<'_> {
                 let len = self.aram.len();
                 for i in 0..n {
                     self.aram[(o + i) & (len - 1)] = (v >> (8 * i)) as u8;
+                }
+                if let Some(w) = self.watch.as_deref_mut()
+                    && (w.lo..=w.hi).contains(&(o as u32))
+                {
+                    w.count += 1;
+                    if w.writes.len() < 256 {
+                        w.writes.push((self.pc, o as u32, v));
+                    }
                 }
             }
             None => {

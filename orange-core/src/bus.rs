@@ -83,6 +83,9 @@ pub struct Machine {
     pub ta_dump: Option<Vec<(u32, u32)>>,
     /// The instruction being run, kept up to date only while `watch` is set.
     pub watch_pc: u32,
+    /// When set, the SH-4's (and its DMAC's) reads of sound RAM by address (diagnostics: which
+    /// word a title polls).
+    pub aram_reads: Option<HashMap<u32, u64>>,
 }
 
 /// One address's accesses in `Machine::access_log`.
@@ -140,6 +143,7 @@ impl Machine {
             watch_pcs: BTreeMap::new(),
             watch_pc: 0,
             ta_dump: None,
+            aram_reads: None,
         }
     }
 
@@ -477,7 +481,12 @@ macro_rules! access {
                 Target::Rom(o) => get(&self.rom, o),
                 Target::Flash(o) => get(&self.flash, o),
                 Target::Vram(o) => get(&self.vram, o),
-                Target::Aram(o) => get(&self.aram, o),
+                Target::Aram(o) => {
+                    if let Some(m) = self.aram_reads.as_mut() {
+                        *m.entry(ARAM_BASE + o as u32).or_default() += 1;
+                    }
+                    get(&self.aram, o)
+                }
                 Target::P4(a) => self.reg_read(a) as $t,
                 Target::Other(p) => self.reg_read(p) as $t,
             }
