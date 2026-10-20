@@ -20,7 +20,7 @@ Every title's licence screen renders.
 
 | Title | Images | Result | renders / ch2 / GD |
 |---|---|---|---|
-| Sonic Adventure 2 (USA) | `.chd` (RomM 30015) | reads its filesystem through GD 17 (and sends GD 19); no TA traffic yet | 0 / 1 / 8 |
+| Sonic Adventure 2 (USA) | `.chd` (RomM 30015) | past its GD start-up (CHECK_COMMAND's bytes transferred) and its sound driver's tick (the AICA's timer and FIQ); renders at 900 fields (title screen under review) | 763 / 3057 / 66 |
 | Marvel vs. Capcom 2 (USA) | `.chd` (RomM 29934) | reads its filesystem, then fails its flash check (-8, PROGRESS) and loops on an address error at 8C19247Ch | 0 / 1 / 26 |
 | Crazy Taxi (USA) | `.chd` (RomM 29854) | main loop with a level-6 interrupt each field; textured geometry (128x128, texture code 10) | 7 / 770 / 113 |
 | Sega Rally 2 (USA) | `.chd` (RomM 30002) | **Windows CE title: boot unsupported.** Boot file 0WINCEOS.BIN; its first words at the load address don't run as code (0000h at AC010002h is no instruction), so the WinCE boot path differs from our HLE load. No allowed source covers it (the WinCE SDK is off-limits); every WinCE title is this one class, not a separate bug (PROGRESS 2026-10-20) | 0 / 0 / 0 |

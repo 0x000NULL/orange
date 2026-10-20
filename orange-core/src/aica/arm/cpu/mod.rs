@@ -152,6 +152,12 @@ impl Cpu {
     /// Execute one instruction. Returns cycles consumed (informational; the bus keeps the clock).
     pub fn step<B: Bus>(&mut self, bus: &mut B) -> u32 {
         let start = bus.now();
+        // FIQ before IRQ (ARM DDI 0100B, exception priorities), masked by CPSR.F (Orange)
+        if bus.fiq_pending() && self.regs.cpsr & regs::FLAG_F == 0 {
+            self.enter_exception(bus, VEC_FIQ, regs::MODE_FIQ);
+            bus.idle(2);
+            return (bus.now() - start) as u32;
+        }
         if bus.irq_pending() && !self.regs.irq_disabled() {
             self.enter_exception(bus, VEC_IRQ, regs::MODE_IRQ);
             // Exception entry is 2S + 1N on the ARM7TDMI: the vector fetch pair (paid by the

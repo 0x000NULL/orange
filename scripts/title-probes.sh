@@ -42,17 +42,19 @@ probe() {
     grep -m1 '^fields ' "$tmp/run.txt"
     grep -E '^reg (005F8014|005F6808) ' "$tmp/run.txt"
     echo "gd17 $(grep -c 'GD cmd 17 ' "$tmp/run.txt")"
+    grep -m1 '^aica: running' "$tmp/run.txt"
     [ -f "$tmp/frame.png" ] && echo "frame sha256 $(sha256sum "$tmp/frame.png" | cut -d' ' -f1)"
   } >"$log"
   chmod -R u+w "$tmp" && rm -rf "$tmp"
   [ -n "$lock" ] && release_slot "$lock"
   # the measured values
-  local unimpl renders ch2 gd17
+  local unimpl renders ch2 gd17 fiqs
   unimpl=$(awk '/^fields /{for(i=1;i<NF;i++) if($i=="unimplemented") print $(i+1)}' "$log")
   renders=$(awk '$1=="reg" && $2=="005F8014" {print $6}' "$log")
   ch2=$(awk '$1=="reg" && $2=="005F6808" {print $6}' "$log")
   gd17=$(awk '$1=="gd17" {print $2}' "$log")
-  local values="exit=$code unimpl=${unimpl:-?} renders=${renders:-0} ch2=${ch2:-0} gd17=${gd17:-0}"
+  fiqs=$(awk '/^aica: running/ {for(i=1;i<NF;i++) if($i=="fiqs") print $(i+1)}' "$log")
+  local values="exit=$code unimpl=${unimpl:-?} renders=${renders:-0} ch2=${ch2:-0} gd17=${gd17:-0} fiqs=${fiqs:-0}"
   echo "values $values" >>"$log"
   if [ -n "${PROBE_BASELINE:-}" ]; then
     echo baseline >"$out/$name.verdict"

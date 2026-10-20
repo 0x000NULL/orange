@@ -1,14 +1,16 @@
 # The nightly's title probes (scripts/title-probes.sh). One per line:
 #   name | disc, relative to ORANGE_ROMS (its whole folder is copied) | fields | checks
 # Checks are floors on what a run measured: exit=0, unimpl=0 (no unimplemented instruction),
-# renders>=N (STARTRENDER writes), ch2>=N (005F6808h writes), gd17>=N (GD reads). The floors are
+# renders>=N (STARTRENDER writes), ch2>=N (005F6808h writes), gd17>=N (GD reads); fiqs (FIQs the
+# AICA's ARM took) is logged, not checked. The floors are
 # the values measured at c399a0b on the Linux box (2026-10-19); runs are deterministic, so a floor
 # missed is a change in behaviour. They move only by hand, in a commit that says why (a fix can
 # lower a count, e.g. fewer watchdog restarts: then the floor moves with the reason).
 recv     | Resident Evil - Code - Veronica (USA)/Resident Evil - Code - Veronica (USA).m3u | 900 | exit=0 unimpl=0 renders>=397 ch2>=1626 gd17>=25
 # SA2: gd17 8 -> 45 with CHECK_COMMAND's word 2 = bytes transferred (its drive start-up no longer
-# retries; 2026-10-20)
-sa2      | Sonic Adventure 2 (USA) (En,Ja,Fr,De,Es)/Sonic Adventure 2 (USA) (En,Ja,Fr,De,Es).chd | 900 | exit=0 unimpl=0 gd17>=45
+# retries); renders 0 -> 763, ch2 1 -> 3057, gd17 45 -> 66 with the AICA's timers and FIQ (its
+# driver's tick advances, so the game no longer waits on it; 2026-10-20)
+sa2      | Sonic Adventure 2 (USA) (En,Ja,Fr,De,Es)/Sonic Adventure 2 (USA) (En,Ja,Fr,De,Es).chd | 900 | exit=0 unimpl=0 renders>=763 ch2>=3057 gd17>=66
 # MvC2 sits in its address-error loop (docs/COMPAT.md), counted as unimplemented
 mvc2     | Marvel vs. Capcom 2 (USA)/Marvel vs. Capcom 2 (USA).chd | 900 | exit=0 gd17>=26
 ctaxi    | Crazy Taxi (USA)/Crazy Taxi (USA).chd | 900 | exit=0 unimpl=0 renders>=7 ch2>=770 gd17>=113

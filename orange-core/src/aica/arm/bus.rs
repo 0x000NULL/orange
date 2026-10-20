@@ -26,6 +26,10 @@ pub trait Bus {
     fn idle(&mut self, cycles: u32);
     /// The IRQ line (IME && (IE & IF) != 0).
     fn irq_pending(&self) -> bool;
+    /// The FIQ line (Orange: the AICA's interrupt output). Default: never asserted.
+    fn fiq_pending(&self) -> bool {
+        false
+    }
     fn now(&self) -> u64;
     /// Base address of the exception vectors (ARM9: CP15 control bit 13 selects FFFF0000h).
     fn vector_base(&self) -> u32 {

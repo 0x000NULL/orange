@@ -14,6 +14,7 @@
 //! The SH-4's view of the register area (00700000h-00707FFFh) is a plain register file.
 
 pub mod arm;
+pub mod intc;
 
 use std::collections::BTreeMap;
 
@@ -51,6 +52,8 @@ pub struct Aica {
     pub cpu_writes: u64,
     /// When set, the ARM's writes into this part of sound RAM (diagnostics).
     pub arm_watch: Option<ArmWatch>,
+    /// The interrupts and timers the ARM sees (hypotheses; intc.rs).
+    pub intc: intc::Intc,
 }
 
 /// The ARM's writes into sound RAM offsets `lo..=hi`: the first 256 as (ARM PC, offset, value),
@@ -79,6 +82,7 @@ impl Default for Aica {
             log: Vec::new(),
             cpu_writes: 0,
             arm_watch: None,
+            intc: intc::Intc::default(),
         }
     }
 }
@@ -107,6 +111,7 @@ impl Aica {
                 self.arm.reset(&NullBus);
                 // the map is the running driver's: drop what an earlier run (or a runaway) touched
                 self.other.clear();
+                self.intc = intc::Intc::default();
             }
             self.running = run;
         }
@@ -120,14 +125,19 @@ impl Aica {
             return;
         }
         let mut cpu = std::mem::take(&mut self.arm);
-        let mut bus = ArmBus { aram, other: &mut self.other, now: self.cycles, pc: 0, watch: self.arm_watch.as_mut() };
+        let mut bus =
+            ArmBus { aram, other: &mut self.other, now: self.cycles, pc: 0, watch: self.arm_watch.as_mut(), intc: &mut self.intc };
         while bus.now < target {
             bus.pc = cpu.pc();
             let before = bus.now;
+            // the step takes the FIQ when the line is up and CPSR.F is clear (arm/cpu)
+            let fiq = bus.intc.fiq() && cpu.regs.cpsr & arm::cpu::regs::FLAG_F == 0;
             cpu.step(&mut bus);
+            bus.intc.fiqs_taken += fiq as u64;
             if bus.now == before {
                 bus.now += 1;
             }
+            bus.intc.advance(bus.now - before);
         }
         self.cycles = bus.now;
         self.arm = cpu;
@@ -141,6 +151,7 @@ struct ArmBus<'a> {
     now: u64,
     pc: u32,
     watch: Option<&'a mut ArmWatch>,
+    intc: &'a mut intc::Intc,
 }
 
 impl ArmBus<'_> {
@@ -171,6 +182,10 @@ impl ArmBus<'_> {
         self.now += 1;
         match self.ram(a) {
             Some(o) => (0..n).fold(0, |v, i| v | (self.aram[(o + i) & (self.aram.len() - 1)] as u32) << (8 * i)),
+            None if intc::Intc::owns(a) => {
+                self.other(a, None);
+                self.intc.read(a)
+            }
             None => self.other(a, None),
         }
     }
@@ -193,6 +208,9 @@ impl ArmBus<'_> {
                 }
             }
             None => {
+                if intc::Intc::owns(a) {
+                    self.intc.write(a, v);
+                }
                 self.other(a, Some(v));
             }
         }
@@ -229,6 +247,9 @@ impl arm::Bus for ArmBus<'_> {
     }
     fn irq_pending(&self) -> bool {
         false
+    }
+    fn fiq_pending(&self) -> bool {
+        self.intc.fiq()
     }
     fn now(&self) -> u64 {
         self.now
@@ -303,6 +324,47 @@ mod tests {
         a.write(ARM_RESET, 0);
         a.run_to(&mut aram, 16000);
         assert_eq!(u32::from_le_bytes(aram[0xF8..0xFC].try_into().unwrap()), 0x4345_5845);
+    }
+
+    #[test]
+    fn a_timer_overflow_reaches_the_arm_as_fiq_once_enabled() {
+        // 0: b 40h; 1Ch (FIQ): b . ; 40h: msr cpsr_c, #13h (SVC, I and F clear);
+        // ldr r0, =00802800h; [mov r1, #40h; str r1, [r0, #9Ch]] (enable source 6);
+        // mov r1, #40h; str r1, [r0, #ACh] (its level: 2); mov r1, #FEh; str r1, [r0, #90h]; b .
+        for enable in [true, false] {
+            let mut aram = vec![0u8; 2 << 20];
+            let nop = 0xE1A0_0000; // mov r0, r0
+            let en = if enable { [0xE3A0_1040, 0xE580_109C] } else { [nop, nop] };
+            arm_words(&mut aram, &[0xEA00_000E, 0, 0, 0, 0, 0, 0, 0xEAFF_FFFE]);
+            let prog: [u32; 12] = [
+                0xE321_F013,
+                0xE59F_0020,
+                en[0],
+                en[1],
+                0xE3A0_1040,
+                0xE580_10AC,
+                0xE3A0_10FE,
+                0xE580_1090,
+                0xEAFF_FFFE,
+                0,
+                0,
+                0x0080_2800,
+            ];
+            for (i, w) in prog.iter().enumerate() {
+                aram[0x40 + 4 * i..0x44 + 4 * i].copy_from_slice(&w.to_le_bytes());
+            }
+            let mut a = Aica::default();
+            a.write(ARM_RESET, 0);
+            // two counts to overflow, with room to spare
+            a.run_to(&mut aram, 8 * (64 + 3 * intc::TIMER_TICK_ARM_CYCLES));
+            if enable {
+                assert_eq!((a.arm.pc(), a.arm.regs.mode()), (0x1C, arm::cpu::regs::MODE_FIQ), "FIQ taken");
+                assert_eq!(a.intc.cause(), 2);
+            } else {
+                assert_eq!(a.arm.pc(), 0x60, "no FIQ without the enable");
+                assert_eq!(a.intc.pending & 1 << 6, 1 << 6, "the source is still pending");
+            }
+        }
     }
 
     #[test]
