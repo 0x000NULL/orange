@@ -6,7 +6,9 @@
 # missed is a change in behaviour. They move only by hand, in a commit that says why (a fix can
 # lower a count, e.g. fewer watchdog restarts: then the floor moves with the reason).
 recv     | Resident Evil - Code - Veronica (USA)/Resident Evil - Code - Veronica (USA).m3u | 900 | exit=0 unimpl=0 renders>=397 ch2>=1626 gd17>=25
-sa2      | Sonic Adventure 2 (USA) (En,Ja,Fr,De,Es)/Sonic Adventure 2 (USA) (En,Ja,Fr,De,Es).chd | 900 | exit=0 unimpl=0 gd17>=8
+# SA2: gd17 8 -> 45 with CHECK_COMMAND's word 2 = bytes transferred (its drive start-up no longer
+# retries; 2026-10-20)
+sa2      | Sonic Adventure 2 (USA) (En,Ja,Fr,De,Es)/Sonic Adventure 2 (USA) (En,Ja,Fr,De,Es).chd | 900 | exit=0 unimpl=0 gd17>=45
 # MvC2 sits in its address-error loop (docs/COMPAT.md), counted as unimplemented
 mvc2     | Marvel vs. Capcom 2 (USA)/Marvel vs. Capcom 2 (USA).chd | 900 | exit=0 gd17>=26
 ctaxi    | Crazy Taxi (USA)/Crazy Taxi (USA).chd | 900 | exit=0 unimpl=0 renders>=7 ch2>=770 gd17>=113

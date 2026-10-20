@@ -60,7 +60,7 @@ pub struct Hle {
     /// The last GD-ROM request id handed out.
     pub gd_next_id: u32,
     /// Each GD-ROM request's status until CHECK_COMMAND reports it.
-    pub gd_status: std::collections::HashMap<u32, i32>,
+    pub gd_status: std::collections::HashMap<u32, (i32, u32)>,
     /// GD-ROM vector calls by (r6, r7), counted (diagnostics: which functions a title uses).
     pub gd_calls: std::collections::BTreeMap<(i32, u32), u64>,
 }
@@ -162,13 +162,17 @@ pub fn syscall(dc: &mut Dreamcast, pc: u32) {
                 // SEND_COMMAND: r4 = the command code, r5 = its parameter block. Every code and block
                 // is logged (none is documented in an allowed source). Code 17 reads sectors
                 // (determined by testing: [FAD, count, buffer, 0], FAD B06Eh = the high-density
-                // area's sector 16, the ISO9660 volume descriptor); the others "complete" at once.
+                // area's sector 16, the ISO9660 volume descriptor); the others "complete" at once,
+                // moving no data. Each request keeps its status and the bytes it transferred.
                 let p: Vec<u32> = (0..4).map(|i| dc.bus.read32(r[5].wrapping_add(4 * i))).collect();
                 let ps: Vec<String> = p.iter().map(|v| format!("{v:08X}")).collect();
                 dc.hle.log.push(format!("GD cmd {} params @{:08X} [{}] pr {:08X}", r[4], r[5], ps.join(" "), dc.cpu.pr));
                 let status = match r[4] {
-                    17 => gd_read(dc, p[0], p[1], p[2]),
-                    _ => 2,
+                    17 => match gd_read(dc, p[0], p[1], p[2]) {
+                        2 => (2, p[1].wrapping_mul(crate::disc::SECTOR as u32)),
+                        s => (s, 0),
+                    },
+                    _ => (2, 0),
                 };
                 dc.hle.gd_next_id += 1;
                 dc.hle.gd_status.insert(dc.hle.gd_next_id, status);
@@ -176,11 +180,14 @@ pub fn syscall(dc: &mut Dreamcast, pc: u32) {
             }
             (0, 1) => {
                 // CHECK_COMMAND (Comstedt): 0 no such request, 2 completed (0 if asked again),
-                // -1 failed; extended status zero.
+                // -1 failed. Extended status: word 2 = the bytes the request transferred (observed
+                // from SA2: 8C134A40h copies it, 8C10CC48h requires sectors x 2048 after a read;
+                // CLEAN-ROOM); the other three words are unknown and written 0.
+                let (s, bytes) = dc.hle.gd_status.remove(&r[4]).unwrap_or((0, 0));
                 for i in 0..4 {
-                    dc.bus.write32(r[5].wrapping_add(4 * i), 0);
+                    dc.bus.write32(r[5].wrapping_add(4 * i), if i == 2 { bytes } else { 0 });
                 }
-                Some(dc.hle.gd_status.remove(&r[4]).map_or(0, |s| s as u32))
+                Some(s as u32)
             }
             (s, f) => fail(dc, format!("GDROM r6={s} r7={f} (the command queue is M4)")),
         },
@@ -326,5 +333,32 @@ mod tests {
         // DELETE the partition: all ones again
         assert_eq!(call(&mut dc, &[(7, 3), (4, 0x8000)]), 0);
         assert_eq!(dc.bus.flash[0x8001], 0xFF);
+    }
+
+    /// SEND_COMMAND then CHECK_COMMAND; returns (CHECK's status, the four extended-status words).
+    fn gd_command(dc: &mut Dreamcast, code: u32, params: [u32; 4]) -> (u32, [u32; 4]) {
+        let (block, ext) = (0x8C20_0000, 0x8C20_0100);
+        for (i, v) in params.iter().enumerate() {
+            dc.bus.write32(block + 4 * i as u32, *v);
+        }
+        (dc.cpu.r[4], dc.cpu.r[5], dc.cpu.r[6], dc.cpu.r[7]) = (code, block, 0, 0);
+        syscall(dc, STUB_GDROM);
+        let id = dc.cpu.r[0];
+        (dc.cpu.r[4], dc.cpu.r[5], dc.cpu.r[6], dc.cpu.r[7]) = (id, ext, 0, 1);
+        syscall(dc, STUB_GDROM);
+        (dc.cpu.r[0], std::array::from_fn(|i| dc.bus.read32(ext + 4 * i as u32)))
+    }
+
+    #[test]
+    fn check_command_reports_the_bytes_a_request_transferred_in_word_2() {
+        let disc = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/roms/bin/hello/hello.gdi");
+        let mut dc = Dreamcast::open(std::path::Path::new(disc)).unwrap();
+        // a read of two sectors at FAD 150 (LBA 0) moved 4096 bytes
+        assert_eq!(gd_command(&mut dc, 17, [150, 2, 0x8C30_0000, 0]), (2, [0, 0, 4096, 0]));
+        // a command that moves no data
+        assert_eq!(gd_command(&mut dc, 24, [0; 4]), (2, [0; 4]));
+        // a failed read (far past the disc) transferred nothing
+        let (status, ext) = gd_command(&mut dc, 17, [0x00FF_0000, 1, 0x8C30_0000, 0]);
+        assert_eq!((status, ext[2]), (u32::MAX, 0));
     }
 }
