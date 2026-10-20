@@ -23,8 +23,15 @@
 //!   strip is drawn as triangles (0,1,2), (1,2,3), .... Untextured vertices carry a packed ARGB
 //!   colour in word 6; textured ones u and v as floats in words 4-5 and colours in words 6-7.
 //!   Word-0 bit 2 admits the same layout (hypothesis, determined by testing; `parsed_type`).
-//!   Global types whose vertices are 64 bytes (seen as continuation packets) are not parsed yet:
-//!   their vertices are counted in `skipped`, not drawn.
+//! - **The vertex colour form (determined by testing, 2026-10-20; hypotheses,
+//!   adopted):** word 0 bits 5-4 of a textured global select how its vertices carry colour (see
+//!   `ColourForm`): 00 packed ARGB in word 6; 10 "intensity", a float in word 6 scaling the face
+//!   colour the global carries as A, R, G, B floats in its words 4-7; 01 "float colour", a 64-byte
+//!   vertex whose second 32 bytes (a packet whose word 0 is a float, not a kind) hold base A, R, G,
+//!   B and offset A, R, G, B floats. 11 is not observed. Bit 7 changes no layout (SA2's 828C0028h
+//!   and 808C00AAh), its meaning unknown. Words 6-7 of a float-colour vertex's first half (SA2:
+//!   0.5774 = 1/sqrt 3, a unit-vector component) are unknown and unused. Other global types are
+//!   not parsed yet: their vertices are counted in `skipped`, not drawn.
 //!
 //! Every packet is kept in `packets`, and the parsed polygons in `polys`.
 
@@ -76,6 +83,45 @@ pub struct Ta {
     strip: Vec<Vertex>,
     /// Vertices of polygon types not parsed yet (see the module notes).
     pub skipped: u64,
+    /// The same, per global packet word 0 (diagnostics).
+    pub skipped_by: std::collections::BTreeMap<u32, u64>,
+    /// Packets received per kind (word 0 bits 31-29; diagnostics, never cleared).
+    pub kinds: [u64; 8],
+    /// The current global's face colour (words 4-7 as A, R, G, B floats; intensity form only).
+    face: [f32; 4],
+    /// A float-colour vertex's first half, waiting for its second (and whether it ends a strip).
+    half: Option<(Vertex, bool)>,
+}
+
+/// How a polygon type's vertices carry their colour: word 0 bits 5-4 (hypothesis, module notes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColourForm {
+    /// 00: packed ARGB in word 6.
+    Packed,
+    /// 01: a 64-byte vertex, base and offset colours as floats in its second half.
+    Float,
+    /// 10: a float in word 6 times the global's face colour.
+    Intensity,
+}
+
+/// Clamps four floats (A, R, G, B) to 0-1 and packs them as ARGB.
+fn pack(c: [f32; 4]) -> u32 {
+    c.iter().fold(0, |a, &v| a << 8 | (v.clamp(0.0, 1.0) * 255.0).round() as u32)
+}
+
+/// The colour form of a global's vertices, if its layout has been observed (`parsed_type` for
+/// 00, bit 7 admitted; 01 and 10 only seen textured, so only parsed textured).
+pub fn colour_form(w0: u32) -> Option<ColourForm> {
+    if w0 & 0x41 != 0 {
+        return None;
+    }
+    let textured = w0 & 8 != 0;
+    match w0 >> 4 & 3 {
+        0 => parsed_type(w0 & !0x80).then_some(ColourForm::Packed),
+        1 if textured => Some(ColourForm::Float),
+        2 if textured => Some(ColourForm::Intensity),
+        _ => None,
+    }
 }
 
 /// Word-0 bits of a global packet whose vertex layout has been observed (32-byte vertices):
@@ -91,18 +137,44 @@ fn parsed_type(w0: u32) -> bool {
 impl Ta {
     fn vertex(&mut self, p: &[u32; 8]) {
         let Some(poly) = self.polys.last() else { return };
-        if !parsed_type(poly.words[0]) {
+        let Some(form) = colour_form(poly.words[0]) else {
             self.skipped += 1;
+            *self.skipped_by.entry(poly.words[0]).or_default() += 1;
             return;
-        }
+        };
         let f = f32::from_bits;
-        let v = if poly.textured {
+        let end = p[0] & 1 << 28 != 0;
+        let mut v = if poly.textured {
             Vertex { x: f(p[1]), y: f(p[2]), z: f(p[3]), u: f(p[4]), v: f(p[5]), base: p[6], offset: p[7] }
         } else {
             Vertex { x: f(p[1]), y: f(p[2]), z: f(p[3]), base: p[6], ..Default::default() }
         };
+        match form {
+            ColourForm::Packed => {}
+            ColourForm::Intensity => {
+                let (i, [a, r, g, b]) = (f(p[6]), self.face);
+                v.base = pack([a, r * i, g * i, b * i]);
+                v.offset = 0;
+            }
+            ColourForm::Float => {
+                self.half = Some((Vertex { base: 0, offset: 0, ..v }, end));
+                return;
+            }
+        }
+        self.push(v, end);
+    }
+
+    /// A float-colour vertex's second half: base and offset A, R, G, B.
+    fn second_half(&mut self, mut v: Vertex, end: bool, p: &[u32; 8]) {
+        let f = |i: usize| f32::from_bits(p[i]);
+        v.base = pack([f(0), f(1), f(2), f(3)]);
+        v.offset = pack([f(4), f(5), f(6), f(7)]);
+        self.push(v, end);
+    }
+
+    fn push(&mut self, v: Vertex, end: bool) {
         self.strip.push(v);
-        if p[0] & 1 << 28 != 0 {
+        if end {
             let s = std::mem::take(&mut self.strip);
             if let Some(poly) = self.polys.last_mut() {
                 poly.strips.push(s);
@@ -122,10 +194,17 @@ impl Ta {
         p.copy_from_slice(&self.pending);
         self.pending.clear();
         self.packets.push(p);
+        if let Some((v, end)) = self.half.take() {
+            // the second half of a 64-byte vertex: its word 0 is a float, not a kind
+            self.second_half(v, end, &p);
+            return 0;
+        }
+        self.kinds[(p[0] >> 29) as usize] += 1;
         match p[0] >> 29 {
             4 => {
                 let list = *self.list.get_or_insert(p[0] >> 24 & 7);
                 self.strip.clear();
+                self.face = [p[4], p[5], p[6], p[7]].map(f32::from_bits);
                 self.polys.push(Poly { list, words: [p[0], p[1], p[2], p[3]], textured: p[0] & 8 != 0, strips: Vec::new() });
                 0
             }
@@ -148,6 +227,7 @@ impl Ta {
         self.list = None;
         self.polys.clear();
         self.strip.clear();
+        self.half = None;
     }
 }
 
@@ -211,6 +291,59 @@ mod tests {
         send(&mut ta, [0x8280_0010, 0, 0, 0, 0, 0, 0, 0]);
         send(&mut ta, vtx(true, 0.0, 0.0, 1.0, 0));
         assert_eq!((ta.skipped, ta.polys[1].strips.len()), (1, 0));
+    }
+
+    #[test]
+    fn the_intensity_form_scales_the_face_colour() {
+        // SA2's word pattern (observed: 828C0028h, 808C00AAh) on our own data: face colour in the
+        // global's words 4-7, an intensity in vertex word 6
+        let fl = |v: f32| v.to_bits();
+        for w0 in [0x828C_0028, 0x808C_00AA] {
+            let mut ta = Ta::default();
+            send(&mut ta, [w0, 0, 0, 0x0000_1000, fl(1.0), fl(0.5), fl(1.0), fl(0.25)]);
+            send(&mut ta, [0xF000_0000, fl(1.0), fl(2.0), fl(1.0), fl(0.5), fl(0.75), fl(0.5), !0]);
+            let p = &ta.polys[0];
+            assert_eq!((ta.skipped, p.strips.len()), (0, 1), "{w0:08X}");
+            let v = p.strips[0][0];
+            // A 1.0, R 0.5 x 0.5, G 1.0 x 0.5, B 0.25 x 0.5
+            assert_eq!((v.u, v.v, v.base), (0.5, 0.75, 0xFF_40_80_20), "{w0:08X}");
+        }
+    }
+
+    #[test]
+    fn the_float_form_takes_a_second_half_whatever_its_word_0() {
+        // SA2's word pattern (observed: 808C009Ah): every vertex packet is followed by 32 bytes of
+        // base and offset A, R, G, B floats; here two second halves start with a negative float,
+        // which read as a kind would open a global (kind 4) or a vertex (kind 7)
+        let fl = |v: f32| v.to_bits();
+        let mut ta = Ta::default();
+        send(&mut ta, [0x808C_009A, 0, 0, 0x0000_1000, 0, 0, 0, 0]);
+        for (i, a) in [(0, -0.5f32), (1, -1.0e30), (2, 1.0)] {
+            let w0 = if i == 2 { 0xF000_0000 } else { 0xE000_0000 };
+            send(&mut ta, [w0, fl(i as f32), fl(1.0), fl(1.0), fl(0.25), fl(0.5), fl(0.5774), fl(0.5774)]);
+            send(&mut ta, [fl(a), fl(1.0), fl(0.5), fl(0.0), fl(0.0), fl(-0.87), fl(2.0), fl(0.0)]);
+        }
+        send(&mut ta, [0; 8]);
+        assert_eq!((ta.polys.len(), ta.skipped), (1, 0));
+        let s = &ta.polys[0].strips;
+        assert_eq!((s.len(), s[0].len()), (1, 3));
+        assert_eq!((s[0][1].x, s[0][1].u, s[0][1].v), (1.0, 0.25, 0.5));
+        // clamped: A below 0 -> 0, offset R -0.87 -> 0, offset G 2.0 -> 1
+        assert_eq!((s[0][0].base, s[0][2].base, s[0][2].offset), (0x00_FF_80_00, 0xFF_FF_80_00, 0x00_00_FF_00));
+        assert_eq!(ta.kinds[4], 1, "the second halves are not counted as kinds");
+    }
+
+    #[test]
+    fn the_colour_form_field() {
+        assert_eq!(colour_form(0x828C_000A), Some(ColourForm::Packed));
+        assert_eq!(colour_form(0x828C_000E), Some(ColourForm::Packed));
+        assert_eq!(colour_form(0x828C_008A), Some(ColourForm::Packed), "bit 7: no layout change");
+        assert_eq!(colour_form(0x828C_0028), Some(ColourForm::Intensity));
+        assert_eq!(colour_form(0x808C_009E), Some(ColourForm::Float));
+        assert_eq!(colour_form(0x828C_0038), None, "11: not observed");
+        assert_eq!(colour_form(0x828C_0022), None, "intensity untextured: not observed");
+        assert_eq!(colour_form(0x8280_0010), None, "float untextured: not observed");
+        assert_eq!(colour_form(0x828C_004A), None, "bit 6");
     }
 
     #[test]

@@ -29,6 +29,7 @@ fn main() -> ExitCode {
     let mut arm_disasm: Option<(u32, u32)> = None;
     let mut tex_candidates: Vec<(u32, u32, u32, PathBuf)> = Vec::new();
     let mut tex_stats: Vec<(u32, u32, u32)> = Vec::new();
+    let mut timeline: Option<u32> = None;
     let mut shot: Option<PathBuf> = None;
     let mut shot_every: Option<u32> = None;
     let mut ta_dump: Option<PathBuf> = None;
@@ -120,6 +121,11 @@ fn main() -> ExitCode {
             }) {
                 Some(t) => tex_stats.push(t),
                 None => return usage("--tex-stats needs ADDR:WxH (hex address in texture memory)"),
+            },
+            // N -> one line of counters every N fields (diagnostics)
+            "--timeline" => match args.next().and_then(|v| v.parse::<u32>().ok()).filter(|&n| n > 0) {
+                Some(n) => timeline = Some(n),
+                None => return usage("--timeline needs a number of fields"),
             },
             "--arm-disasm" => match args.next().and_then(|v| parse_range(&v)) {
                 Some((lo, hi)) => arm_disasm = Some((lo & 0x1F_FFFC, hi & 0x1F_FFFF)),
@@ -229,6 +235,20 @@ fn main() -> ExitCode {
     let c0 = dc.cpu.cycles;
     for n in 1..=frames {
         dc.run_field();
+        if let Some(every) = timeline
+            && n % every == 0
+        {
+            let ta = &dc.bus.pvr.ta;
+            eprintln!(
+                "timeline field {n} pc {:08X} renders {} ta packets {} skipped {} gd calls {} syscalls {}",
+                dc.cpu.pc,
+                census.borrow().jobs,
+                ta.kinds.iter().sum::<u64>(),
+                ta.skipped,
+                dc.hle.gd_calls.values().sum::<u64>(),
+                dc.hle.calls
+            );
+        }
         // --shot-every N: also PATH-<field>.png every N fields (diagnostics; never committed)
         if let (Some(every), Some(path)) = (shot_every, &shot)
             && n % every == 0
@@ -294,7 +314,14 @@ fn main() -> ExitCode {
         }
         let census = census.borrow();
         eprintln!("{census}");
-        eprintln!("ta skipped {}", dc.bus.pvr.ta.skipped);
+        let ta = &dc.bus.pvr.ta;
+        eprintln!("ta skipped {}", ta.skipped);
+        eprintln!("ta packet kinds {:?}", ta.kinds);
+        let mut by: Vec<(&u32, &u64)> = ta.skipped_by.iter().collect();
+        by.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+        for (w0, n) in by.iter().take(12) {
+            eprintln!("ta skipped type {w0:08X} vertices {n}");
+        }
         // each texture, with how many bytes of its 16-bit span in video RAM are non-zero (whether
         // anything was uploaded there)
         for (&(addr, w, h, bits), n) in census.seen.iter().take(32) {
@@ -477,6 +504,8 @@ const CANDIDATES: [(&str, Cand, bool); 14] = {
 /// Polygons per texture code over a run (counts only; CLEAN-ROOM: word 3's fields are hypotheses).
 #[derive(Default)]
 struct TexCensus {
+    /// Renders seen.
+    jobs: u64,
     untextured: u64,
     code: [u64; 8],
     bit30: u64,
@@ -489,6 +518,7 @@ struct TexCensus {
 
 impl TexCensus {
     fn add(&mut self, job: &orange_core::pvr::RenderJob) {
+        self.jobs += 1;
         for p in &job.polys {
             if !p.textured {
                 self.untextured += 1;
