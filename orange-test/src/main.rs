@@ -27,6 +27,7 @@ fn main() -> ExitCode {
     let mut aram_reads = false;
     let mut arm_watch: Option<(u32, u32)> = None;
     let mut arm_disasm: Option<(u32, u32)> = None;
+    let mut tex_candidates: Vec<(u32, u32, u32, PathBuf)> = Vec::new();
     let mut shot: Option<PathBuf> = None;
     let mut shot_every: Option<u32> = None;
     let mut ta_dump: Option<PathBuf> = None;
@@ -96,6 +97,17 @@ fn main() -> ExitCode {
             },
             // the AICA's register protocol is determined by testing and by inspection of how games'
             // sound drivers use the chip; nothing is copied, and a listing stays on the machine that made it
+            // ADDR:WxH:OUT.png -> one sheet of the fixed candidate decodings (commercial images:
+            // never committed; 2026-10-20)
+            "--tex-candidates" => match args.next().and_then(|v| {
+                let mut p = v.splitn(3, ':');
+                let addr = u32::from_str_radix(p.next()?, 16).ok()?;
+                let (w, h) = p.next()?.split_once('x')?;
+                Some((addr, w.parse().ok()?, h.parse().ok()?, PathBuf::from(p.next()?)))
+            }) {
+                Some(t) => tex_candidates.push(t),
+                None => return usage("--tex-candidates needs ADDR:WxH:OUT.png (hex address in texture memory)"),
+            },
             "--arm-disasm" => match args.next().and_then(|v| parse_range(&v)) {
                 Some((lo, hi)) => arm_disasm = Some((lo & 0x1F_FFFC, hi & 0x1F_FFFF)),
                 None => return usage("--arm-disasm needs LO-HI (hex, sound RAM)"),
@@ -292,6 +304,14 @@ fn main() -> ExitCode {
             eprintln!("aram read {a:08X} x{n}");
         }
     }
+    for (addr, w, h, path) in &tex_candidates {
+        let f = tex_candidate_sheet(&dc.bus.vram, *addr, *w, *h);
+        if let Err(e) = save_png(path, &f) {
+            eprintln!("orange-test: {}: {e}", path.display());
+            return ExitCode::from(2);
+        }
+        eprintln!("tex-candidates {addr:06X} {w}x{h} -> {} ({})", path.display(), CANDIDATES.map(|c| c.0).join(", "));
+    }
     if let Some((lo, hi)) = arm_disasm {
         for a in (lo..=hi).step_by(4) {
             let o = a as usize;
@@ -374,6 +394,61 @@ fn usage(why: &str) -> ExitCode {
         "orange-test: {why}\nusage: orange-test <disc> [--frames N] [--tty] [--expect TEXT] [--trace] [--bench] [--regs] [--shot PNG] [--ta-dump FILE] [--pcs|--pcs-full|--pcs-exc] [--watch LO-HI[@N]] [--peek ADDR]"
     );
     ExitCode::from(2)
+}
+
+/// The fixed candidate list (2026-10-20), decided before looking: three 16-bit
+/// encodings and YUV422 (two texels per 32-bit word, U Y0 V Y1 from the low byte, BT.601), each
+/// twiddled (EP0725366) and in scan order. Ours; nothing here is a decision.
+const CANDIDATES: [(&str, Option<orange_sw::texture::Encoding>, bool); 8] = {
+    use orange_sw::texture::Encoding::*;
+    [
+        ("1555 tw", Some(Argb1555), true),
+        ("565 tw", Some(Rgb565), true),
+        ("4444 tw", Some(Argb4444), true),
+        ("yuv422 tw", None, true),
+        ("1555 scan", Some(Argb1555), false),
+        ("565 scan", Some(Rgb565), false),
+        ("4444 scan", Some(Argb4444), false),
+        ("yuv422 scan", None, false),
+    ]
+};
+
+/// The texture at `addr` (w x h, 2 bytes per texel) decoded under each candidate, side by side in
+/// `CANDIDATES` order, alpha forced opaque.
+fn tex_candidate_sheet(vram: &[u8], addr: u32, w: u32, h: u32) -> orange_core::pvr::Frame {
+    use orange_sw::texture::{Encoding, Texture};
+    let len = vram.len();
+    let half = |at: usize| {
+        u16::from_le_bytes([
+            vram[orange_core::pvr::vram64_to_32(at & (len - 1))],
+            vram[orange_core::pvr::vram64_to_32((at + 1) & (len - 1))],
+        ]) as u32
+    };
+    let (fw, fh) = (w as usize * CANDIDATES.len(), h as usize);
+    let mut rgba = vec![0u8; fw * fh * 4];
+    for (c, (_, enc, twiddled)) in CANDIDATES.iter().enumerate() {
+        let t = Texture { addr, width: w, height: h, encoding: enc.unwrap_or(Encoding::Rgb565), twiddled: *twiddled };
+        for y in 0..h {
+            for x in 0..w {
+                let i = t.index(x, y) as usize;
+                let px = match enc {
+                    Some(e) => e.decode(half(addr as usize + 2 * i)).map(|v| (v * 255.0).round() as u8),
+                    None => {
+                        let word = addr as usize + 4 * (i / 2);
+                        let (uy, vy) = (half(word), half(word + 2));
+                        let (u, v) = ((uy & 255) as f32 - 128.0, (vy & 255) as f32 - 128.0);
+                        let yv = if i.is_multiple_of(2) { uy >> 8 } else { vy >> 8 } as f32;
+                        let k = |v: f32| v.clamp(0.0, 255.0).round() as u8;
+                        [k(yv + 1.402 * v), k(yv - 0.344 * u - 0.714 * v), k(yv + 1.772 * u), 255]
+                    }
+                };
+                let o = ((y as usize) * fw + c * w as usize + x as usize) * 4;
+                rgba[o..o + 3].copy_from_slice(&px[..3]);
+                rgba[o + 3] = 255;
+            }
+        }
+    }
+    orange_core::pvr::Frame { width: fw, height: fh, rgba }
 }
 
 fn save_png(path: &std::path::Path, f: &orange_core::pvr::Frame) -> Result<(), Box<dyn std::error::Error>> {

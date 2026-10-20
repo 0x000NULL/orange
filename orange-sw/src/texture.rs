@@ -3,8 +3,11 @@
 //!
 //! Sources:
 //! - EP0725366B1 (Imagination, 1995), Figures 6-7: the texel's address is the base plus an offset
-//!   that interleaves the bits of u and v, "v0 in the least significant bit". **Which order the
-//!   PowerVR2 uses is provisional** until a title's uploaded textures confirm it (CLEAN-ROOM).
+//!   that interleaves the bits of u and v, "v0 in the least significant bit". **Confirmed** for the
+//!   PowerVR2 by two titles agreeing (2026-10-20, candidate decodes of RE:CV's code-5 and SA2's
+//!   code-0 uploads: twiddled shows their glyphs, scan order streaks; CLEAN-ROOM). Non-square
+//!   textures as a row (or column) of squares: confirmed by SA2's 64x512. Which code selects which
+//!   colour encoding is still undecided.
 //! - pvr.html: the 16- and 32-bit colour encodings it names (ARGB1555, RGB565, ARGB4444,
 //!   ARGB8888) for palette entries (8108h) and the frame buffer (FB_W_CTRL); texels are decoded
 //!   with the same field layouts the frame-buffer writer packs (lib.rs).
@@ -67,7 +70,7 @@ pub fn twiddle(u: u32, v: u32) -> u32 {
 impl Texture {
     /// The texel index of (u, v); a non-square twiddled texture is taken as a row of squares
     /// along its longer side (provisional, with the order itself).
-    fn index(&self, u: u32, v: u32) -> u32 {
+    pub fn index(&self, u: u32, v: u32) -> u32 {
         if !self.twiddled {
             return v * self.width + u;
         }
