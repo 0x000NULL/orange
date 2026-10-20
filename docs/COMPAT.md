@@ -23,7 +23,7 @@ Every title's licence screen renders.
 | Sonic Adventure 2 (USA) | `.chd` (RomM 30015) | reads its filesystem through GD 17 (and sends GD 19); no TA traffic yet | 0 / 1 / 8 |
 | Marvel vs. Capcom 2 (USA) | `.chd` (RomM 29934) | reads its filesystem, then fails its flash check (-8, PROGRESS) and loops on an address error at 8C19247Ch | 0 / 1 / 26 |
 | Crazy Taxi (USA) | `.chd` (RomM 29854) | main loop with a level-6 interrupt each field; textured geometry (128x128, texture code 10) | 7 / 770 / 113 |
-| Sega Rally 2 (USA) | `.chd` (RomM 30002) | boot file 0WINCEOS.BIN; an illegal instruction at AC010002h right after the entry | 0 / 0 / 0 |
+| Sega Rally 2 (USA) | `.chd` (RomM 30002) | **Windows CE title: boot unsupported.** Boot file 0WINCEOS.BIN; its first words at the load address don't run as code (0000h at AC010002h is no instruction), so the WinCE boot path differs from our HLE load. No allowed source covers it (the WinCE SDK is off-limits); every WinCE title is this one class, not a separate bug (PROGRESS 2026-10-20) | 0 / 0 / 0 |
 | Resident Evil - Code: Veronica (USA) | 2 x `.chd` + `.m3u` (RomM 29988) | (through the `.m3u`) gets past its sound-driver and DMA waits and renders geometry: a centred block of white quads (its textured list-2 quads, 512x512 texture code 5, drawn without textures yet) | 397 / 1626 / 25 |
 | Soulcalibur (USA) | `.chd` (RomM 30018) | main loop runs; each per-list entry ends only through its own 11-V-blank watchdog (PROGRESS), so it crawls; one render | 1 / 337 / 28 |
 | *spare* Power Stone 2 (USA) | `.chd` (RomM 29972) | reads its filesystem; no TA traffic yet | 0 / 1 / 12 |
