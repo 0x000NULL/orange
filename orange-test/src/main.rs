@@ -391,6 +391,7 @@ fn main() -> ExitCode {
         let ta = &dc.bus.pvr.ta;
         eprintln!("ta skipped {}", ta.skipped);
         eprintln!("ta bit-0 globals {} (forms 00/01, unreviewed: {})", ta.bit0_globals, ta.bit0_unreviewed);
+        eprintln!("ta bit-6 triangles outside list 1 (unreviewed): {}", ta.bit6_other_lists);
         eprintln!("ta packet kinds {:?}", ta.kinds);
         let mut by: Vec<(&u32, &u64)> = ta.skipped_by.iter().collect();
         by.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));

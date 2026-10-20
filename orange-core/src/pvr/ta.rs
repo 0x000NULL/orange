@@ -40,6 +40,14 @@
 //!   packet (its word 0 a float, e.g. 3F800000h, counted as kind 1 before) is its second half,
 //!   eight floats taken as unknown and unused; its vertices follow the colour form as without
 //!   bit 0, parsed for forms 10 and 11 only (where seen).
+//! - **Bit 6 of a kind-4 global (determined by testing on list 1, 81000040h and 818C0040h,
+//!   2026-10-20; hypothesis):** each vertex packet is a 64-byte triangle: x, y, z of A and B and
+//!   C's x, then (the second half, its word 0 a float) C's y and z and six words repeating the
+//!   global's (unused). Kept as one 3-vertex strip; list 1 is not drawn. Bit 6 outside list 1 is
+//!   parsed the same way and counted (`bit6_other_lists`) for review.
+//! - **Untextured sprites (determined by testing, A08C0001h, 2026-10-20):** the same 64-byte
+//!   quad as textured ones, without u, v (the four words there, FF000000h, 0, 0, 0, unused); a
+//!   sprite global's bit 0 does not make it 64 bytes (its meaning on sprites is unknown).
 //! - **Sprites (determined by testing, 2026-10-20; hypotheses):** a kind-5 packet is a
 //!   global like kind 4 and opens its list the same way (word 0 bits 26-24: Crazy Taxi's A0000009h
 //!   list 0, A2000009h list 2); without that, list 0's end raised nothing and Crazy Taxi stopped
@@ -47,8 +55,7 @@
 //!   offset. Each vertex packet after it is a 64-byte quad: x, y, z of corners A, B, C, then x, y of
 //!   D (its z and u, v ours: A + C - B, a parallelogram), a word not used (unknown), then u, v of
 //!   A, B and C as 16-bit halves (each the top half of a float, u high). Its second 32 bytes start
-//!   with C's y, a float, not a kind. Only textured sprites (word 0 bit 3) have been seen; others
-//!   are counted in `skipped`.
+//!   with C's y, a float, not a kind.
 //!
 //! Every packet is kept in `packets`, and the parsed polygons in `polys`.
 
@@ -108,8 +115,12 @@ pub struct Ta {
     face: [f32; 4],
     /// A float-colour vertex's first half, waiting for its second (and whether it ends a strip).
     half: Option<(Vertex, bool)>,
-    /// A sprite quad's first 32 bytes, waiting for its second.
-    sprite_half: Option<[u32; 8]>,
+    /// A sprite quad's first 32 bytes (and whether the sprite is textured), waiting for its second.
+    sprite_half: Option<([u32; 8], bool)>,
+    /// A bit-6 triangle's first 32 bytes, waiting for its second.
+    tri_half: Option<[u32; 8]>,
+    /// Bit-6 triangles outside list 1 (never seen: to be reviewed; diagnostics).
+    pub bit6_other_lists: u64,
     /// The current sprite global's colour (word 4) and offset (word 5).
     sprite_colour: (u32, u32),
     /// A global with bit 0 set: its second 32 bytes come next.
@@ -166,12 +177,12 @@ impl Ta {
     fn vertex(&mut self, p: &[u32; 8]) {
         let Some(poly) = self.polys.last() else { return };
         if poly.words[0] >> 29 == 5 {
-            if poly.textured {
-                self.sprite_half = Some(*p);
-            } else {
-                self.skipped += 1;
-                *self.skipped_by.entry(poly.words[0]).or_default() += 1;
-            }
+            self.sprite_half = Some((*p, poly.textured));
+            return;
+        }
+        if poly.words[0] & 0x40 != 0 {
+            self.bit6_other_lists += (poly.list != 1) as u64;
+            self.tri_half = Some(*p);
             return;
         }
         let Some(form) = colour_form(poly.words[0]) else {
@@ -209,10 +220,20 @@ impl Ta {
         self.push(v, end);
     }
 
-    /// A sprite quad from its two halves, as one strip A, B, D, C.
-    fn sprite(&mut self, a: &[u32; 8], b: &[u32; 8]) {
+    /// A bit-6 triangle from its two halves, as one 3-vertex strip.
+    fn triangle(&mut self, a: &[u32; 8], b: &[u32; 8]) {
         let f = f32::from_bits;
-        let uv = |w: u32| [f(w & 0xFFFF_0000), f(w << 16)];
+        let v = |x: u32, y: u32, z: u32| Vertex { x: f(x), y: f(y), z: f(z), ..Default::default() };
+        self.strip.clear();
+        for (i, c) in [v(a[1], a[2], a[3]), v(a[4], a[5], a[6]), v(a[7], b[0], b[1])].into_iter().enumerate() {
+            self.push(c, i == 2);
+        }
+    }
+
+    /// A sprite quad from its two halves, as one strip A, B, D, C.
+    fn sprite(&mut self, a: &[u32; 8], b: &[u32; 8], textured: bool) {
+        let f = f32::from_bits;
+        let uv = |w: u32| if textured { [f(w & 0xFFFF_0000), f(w << 16)] } else { [0.0; 2] };
         let (base, offset) = self.sprite_colour;
         let corner = |p: [f32; 3], t: [f32; 2]| Vertex { x: p[0], y: p[1], z: p[2], u: t[0], v: t[1], base, offset };
         let (pa, pb, pc) = ([f(a[1]), f(a[2]), f(a[3])], [f(a[4]), f(a[5]), f(a[6])], [f(a[7]), f(b[0]), f(b[1])]);
@@ -251,9 +272,14 @@ impl Ta {
             // a 64-byte global's second half (bit 0): its word 0 is a float, not a kind
             return 0;
         }
-        if let Some(first) = self.sprite_half.take() {
+        if let Some((first, textured)) = self.sprite_half.take() {
             // a sprite quad's second half: its word 0 is C's y, not a kind
-            self.sprite(&first, &p);
+            self.sprite(&first, &p, textured);
+            return 0;
+        }
+        if let Some(first) = self.tri_half.take() {
+            // a bit-6 triangle's second half: its word 0 is C's y, not a kind
+            self.triangle(&first, &p);
             return 0;
         }
         if let Some((v, end)) = self.half.take() {
@@ -297,6 +323,7 @@ impl Ta {
         self.strip.clear();
         self.half = None;
         self.sprite_half = None;
+        self.tri_half = None;
         self.global_half = false;
     }
 }
@@ -449,6 +476,29 @@ mod tests {
         assert_eq!(ta.polys[0].strips[0][0].base, 0xFF_40_80_20, "form 11 as form 10: face x 0.5");
         let v = ta.polys[1].strips[0][0];
         assert_eq!((v.x, v.y, v.base), (3.0, 4.0, 0xFF_FF_FF_FF), "bit 0: the vertex after the 64-byte global");
+    }
+
+    #[test]
+    fn bit_6_triangles_take_64_bytes_and_untextured_sprites_parse() {
+        // Crazy Taxi's list-1 pattern (observed: 81000040h) and Soulcalibur's untextured sprite
+        // (observed: A08C0001h), on our own data; both second halves start with 0.0
+        let fl = |v: f32| v.to_bits();
+        let mut ta = Ta::default();
+        send(&mut ta, [0x8100_0040, 0x2000_0000, 0, 0, 0, 0, 0, 0]);
+        send(&mut ta, [!0, fl(1.0), fl(2.0), fl(3.0), fl(4.0), fl(5.0), fl(6.0), fl(7.0)]);
+        send(&mut ta, [fl(0.0), fl(9.0), 0, 0, 0, 0, 0, 0]);
+        let raised: u32 = [0u32; 8].iter().map(|&w| ta.write(w)).sum();
+        assert_eq!(raised, 1 << 8, "list 1 ends once");
+        let t = &ta.polys[0].strips[0];
+        assert_eq!((t.len(), t[2].x, t[2].y, t[2].z), (3, 7.0, 0.0, 9.0));
+        send(&mut ta, [0xA08C_0001, 0x8040_0000, 0, 0, 0xFF00_0000, 0, 0, 0]);
+        send(&mut ta, [0xF000_0000, 0, 0, fl(2.0), fl(640.0), 0, fl(2.0), fl(640.0)]);
+        send(&mut ta, [fl(480.0), fl(2.0), 0, fl(480.0), 0xFF00_0000, 0, 0, 0]);
+        let raised: u32 = [0u32; 8].iter().map(|&w| ta.write(w)).sum();
+        assert_eq!(raised, 1 << 7, "list 0 ends once");
+        let q = &ta.polys[1].strips[0];
+        assert_eq!((ta.skipped, ta.bit6_other_lists, q.len()), (0, 0, 4));
+        assert_eq!((q[3].x, q[3].y, q[3].base, q[3].u), (640.0, 480.0, 0xFF00_0000, 0.0));
     }
 
     #[test]
