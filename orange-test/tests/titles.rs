@@ -1,0 +1,56 @@
+//! M2's title goldens: the scanned-out frame's SHA-1 at a field, per exit title, reviewed
+//! on a contact sheet before pinning (CONTRIBUTING.md). Discs come from ORANGE_ROMS, read in
+//! place (nothing is written beside them); without it these skip, even with
+//! ORANGE_TESTS_REQUIRED=1, since CI has no discs. Release only: thousands of fields in a debug
+//! build take far too long.
+//!
+//! Every golden here is **interim, untextured (texturing off by default)**: reviewed 2026-10-20;
+//! each changes once, when texturing goes on by default, and that change gets its own review.
+
+use orange_test::{boot_and_render, frame_sha1};
+use std::path::PathBuf;
+
+fn disc(rel: &str) -> Option<PathBuf> {
+    let p = PathBuf::from(std::env::var_os("ORANGE_ROMS")?).join(rel);
+    p.exists().then_some(p)
+}
+
+fn golden(rel: &str, fields: u32, want: &str) {
+    let Some(path) = disc(rel) else {
+        eprintln!("skipped: {rel} not under ORANGE_ROMS");
+        return;
+    };
+    let dc = boot_and_render(&path, fields).unwrap();
+    let (sha, w, h) = frame_sha1(&dc);
+    assert_eq!((sha.as_str(), w, h), (want, 640, 480), "{rel} at field {fields}");
+}
+
+const SA2: &str = "Sonic Adventure 2 (USA) (En,Ja,Fr,De,Es)/Sonic Adventure 2 (USA) (En,Ja,Fr,De,Es).chd";
+
+/// SA2's title screen. Weak: untextured, the whole frame is white (backdrop and logo in white
+/// vertex colour), so it only catches "not the title screen".
+#[test]
+#[cfg_attr(debug_assertions, ignore = "title runs need --release")]
+fn sa2_title_screen_interim_untextured() {
+    golden(SA2, 2700, "9075bd5bff66c268c79f6551f48c450f4f6e6bd7");
+}
+
+/// SA2's intro: the 3D logo, grey-shaded on white. Mid-animation, so any timing change that moves
+/// the intro by a field moves this hash (reviewed each time).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "title runs need --release")]
+fn sa2_intro_logo_interim_untextured() {
+    golden(SA2, 2300, "d4895eb2cc6bca572600050061fb37b1692e075d");
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "title runs need --release")]
+fn soulcalibur_title_screen_interim_untextured() {
+    golden("Soulcalibur (USA)/Soulcalibur (USA).chd", 900, "fbea56808258a2acf3aacb0c9f0c102a2a38bc1f");
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "title runs need --release")]
+fn crazy_taxi_title_screen_interim_untextured() {
+    golden("Crazy Taxi (USA)/Crazy Taxi (USA).chd", 900, "39ca08d1f376962c2441169f56e879538855b391");
+}

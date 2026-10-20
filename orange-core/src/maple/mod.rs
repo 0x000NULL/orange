@@ -23,6 +23,14 @@ use crate::sh4::Bus;
 pub const MDSTAR: u32 = 0x005F_6C04;
 pub const MDST: u32 = 0x005F_6C18;
 
+/// Buttons in the condition's 16-bit field (controller.html, last modified 2000-08-26: "3 START",
+/// "2 A", "1 B", "4 UP", "5 DOWN"; zero = pressed on the bus). `Maple::pressed` uses 1 = pressed.
+pub const BUTTON_B: u16 = 1 << 1;
+pub const BUTTON_A: u16 = 1 << 2;
+pub const BUTTON_START: u16 = 1 << 3;
+pub const BUTTON_UP: u16 = 1 << 4;
+pub const BUTTON_DOWN: u16 = 1 << 5;
+
 /// The controller's function code and the controls it reports (ours: a standard pad: A, B, X, Y,
 /// Start, the four directions, both triggers and one stick).
 const FUNC_CONTROLLER: u32 = 0x001;
@@ -32,6 +40,8 @@ const CONTROLLER_PRESENT: u32 = 0x000F_06FE;
 pub struct Maple {
     /// One line per request (command, port, words), for the notes; the first 64.
     pub log: Vec<String>,
+    /// Port A's buttons held now (`BUTTON_*`, 1 = pressed); set by the frontend or a script.
+    pub pressed: u16,
 }
 
 impl Maple {
@@ -52,7 +62,7 @@ impl Maple {
                 let ws: Vec<String> = frame.iter().map(|w| format!("{w:08X}")).collect();
                 self.log.push(format!("maple port {port}: {}", ws.join(" ")));
             }
-            let reply = Self::answer(port, &frame);
+            let reply = Self::answer(port, &frame, self.pressed);
             match reply {
                 Some(words) => {
                     for (i, w) in words.iter().enumerate() {
@@ -69,7 +79,7 @@ impl Maple {
     }
 
     /// The device on `port`'s reply to a request frame, or None for no answer.
-    fn answer(port: u32, frame: &[u32]) -> Option<Vec<u32>> {
+    fn answer(port: u32, frame: &[u32], pressed: u16) -> Option<Vec<u32>> {
         if port != 0 {
             return None;
         }
@@ -101,8 +111,8 @@ impl Maple {
                 Some(out)
             }
             9 => {
-                // buttons all released, triggers at rest, sticks centred
-                Some(vec![header(8, 3), FUNC_CONTROLLER.swap_bytes(), 0x0000_FFFF, 0x8080_8080])
+                // the held buttons (zero = pressed), triggers at rest, sticks centred
+                Some(vec![header(8, 3), FUNC_CONTROLLER.swap_bytes(), !pressed as u32, 0x8080_8080])
             }
             3 | 4 => Some(vec![header(7, 0)]),
             _ => Some(vec![header(-3, 0)]),
@@ -155,5 +165,22 @@ mod tests {
         assert_eq!(ram.read32(0x2000), 0x1C20_0005, "device info (5), to 00h from 20h, 28 words");
         assert_eq!(ram.read32(0x2004), FUNC_CONTROLLER.swap_bytes());
         assert_eq!(ram.read32(0x3000), 0xFFFF_FFFF, "no answer on port B");
+    }
+
+    #[test]
+    fn get_condition_reports_held_buttons_as_zero_bits() {
+        let mut ram = Ram(vec![0; 0x10000]);
+        // port A, last: get condition (command 9) for the controller function
+        ram.write32(0x1000, 1 << 31 | 1);
+        ram.write32(0x1004, 0x0C00_2000);
+        ram.write32(0x1008, 0x0100_2009);
+        ram.write32(0x100C, FUNC_CONTROLLER.swap_bytes());
+        let mut m = Maple::default();
+        m.dma(&mut ram, 0x0C00_1000);
+        assert_eq!(ram.read32(0x2008), 0x0000_FFFF, "nothing held");
+        m.pressed = BUTTON_START | BUTTON_A;
+        m.dma(&mut ram, 0x0C00_1000);
+        assert_eq!(ram.read32(0x2000), 0x0320_0008, "condition (8), 3 words");
+        assert_eq!(ram.read32(0x2008), 0x0000_FFF3, "Start (bit 3) and A (bit 2) read as zero");
     }
 }

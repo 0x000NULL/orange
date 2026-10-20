@@ -30,6 +30,7 @@ fn main() -> ExitCode {
     let mut tex_candidates: Vec<(u32, u32, u32, PathBuf)> = Vec::new();
     let mut tex_stats: Vec<(u32, u32, u32)> = Vec::new();
     let mut timeline: Option<u32> = None;
+    let mut presses: Vec<(u16, u32, u32)> = Vec::new();
     let mut census_from = 0u32;
     let mut tex_rough: Vec<(u32, u32, u32, bool)> = Vec::new();
     let mut tex_b26: Vec<(u32, u32, u32, PathBuf)> = Vec::new();
@@ -124,6 +125,24 @@ fn main() -> ExitCode {
             }) {
                 Some(t) => tex_stats.push(t),
                 None => return usage("--tex-stats needs ADDR:WxH (hex address in texture memory)"),
+            },
+            // NAME@FROM-TO -> hold a port-A button over those fields (start, a, b, up, down)
+            "--press" => match args.next().and_then(|v| {
+                let (name, span) = v.split_once('@')?;
+                let (from, to) = span.split_once('-')?;
+                use orange_core::maple::*;
+                let b = match name {
+                    "start" => BUTTON_START,
+                    "a" => BUTTON_A,
+                    "b" => BUTTON_B,
+                    "up" => BUTTON_UP,
+                    "down" => BUTTON_DOWN,
+                    _ => return None,
+                };
+                Some((b, from.parse().ok()?, to.parse().ok()?))
+            }) {
+                Some(p) => presses.push(p),
+                None => return usage("--press needs NAME@FROM-TO (start, a, b, up, down; fields)"),
             },
             // N -> one line of counters every N fields (diagnostics)
             // N -> the texture census counts renders from field N on (diagnostics)
@@ -269,6 +288,7 @@ fn main() -> ExitCode {
     let t0 = std::time::Instant::now();
     let c0 = dc.cpu.cycles;
     for n in 1..=frames {
+        dc.bus.maple.pressed = presses.iter().filter(|(_, from, to)| (*from..=*to).contains(&n)).fold(0, |m, (b, _, _)| m | b);
         if n == census_from {
             *census.borrow_mut() = TexCensus::default();
         }
@@ -357,6 +377,8 @@ fn main() -> ExitCode {
         for (w0, n) in types.iter().take(16) {
             eprintln!("tex census type {w0:08X} polys {n}");
         }
+        let (sha, fw, fh) = orange_test::frame_sha1(&dc);
+        eprintln!("frame sha1 {sha} {fw}x{fh}");
         let h = &dc.bus.holly;
         for b in 0..32 {
             if h.raised[b] + h.acked[b] > 0 {

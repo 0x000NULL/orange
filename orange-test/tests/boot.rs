@@ -1,7 +1,7 @@
 //! M0's gate: our hello program reaches its main loop under the HLE boot, from a `.gdi`, a `.cue`
 //! and a `.chd`; and tests/roms/bin is current with its sources.
 
-use orange_test::{boot_and_run, own_image, repo_root};
+use orange_test::{boot_and_run, own_image, repo_root, sha1};
 
 fn reaches_main_loop(ext: &str) {
     let path = own_image("hello", ext);
@@ -80,44 +80,4 @@ fn own_programs_are_current() {
         let out = format!("tests/roms/bin/hello/hello.{ext}");
         assert!(listed.contains(&out), "{out} missing from MANIFEST");
     }
-}
-
-/// SHA-1 (FIPS 180-4), for the MANIFEST check (Mango's, house code).
-fn sha1(data: &[u8]) -> String {
-    let mut h: [u32; 5] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0];
-    let mut msg = data.to_vec();
-    let bits = (data.len() as u64) * 8;
-    msg.push(0x80);
-    while msg.len() % 64 != 56 {
-        msg.push(0);
-    }
-    msg.extend_from_slice(&bits.to_be_bytes());
-    for block in msg.chunks(64) {
-        let mut w = [0u32; 80];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes(block[i * 4..i * 4 + 4].try_into().unwrap());
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e] = h;
-        for (i, &wi) in w.iter().enumerate() {
-            let (f, k) = match i {
-                0..=19 => ((b & c) | (!b & d), 0x5A82_7999),
-                20..=39 => (b ^ c ^ d, 0x6ED9_EBA1),
-                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
-                _ => (b ^ c ^ d, 0xCA62_C1D6),
-            };
-            let t = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(wi);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = t;
-        }
-        for (x, y) in h.iter_mut().zip([a, b, c, d, e]) {
-            *x = x.wrapping_add(y);
-        }
-    }
-    h.iter().map(|x| format!("{x:08x}")).collect()
 }
