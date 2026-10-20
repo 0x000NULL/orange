@@ -26,6 +26,7 @@ fn main() -> ExitCode {
     let mut peeks: Vec<u32> = Vec::new();
     let mut aram_reads = false;
     let mut arm_watch: Option<(u32, u32)> = None;
+    let mut arm_disasm: Option<(u32, u32)> = None;
     let mut shot: Option<PathBuf> = None;
     let mut shot_every: Option<u32> = None;
     let mut ta_dump: Option<PathBuf> = None;
@@ -92,6 +93,12 @@ fn main() -> ExitCode {
                 // sound RAM as the SH-4 sees it (00800000h-009FFFFFh), or as offsets
                 Some((lo, hi)) => arm_watch = Some((lo & 0x1F_FFFF, hi & 0x1F_FFFF)),
                 None => return usage("--arm-watch needs LO-HI (hex, sound RAM)"),
+            },
+            // the AICA's register protocol is determined by testing and by inspection of how games'
+            // sound drivers use the chip; nothing is copied, and a listing stays on the machine that made it
+            "--arm-disasm" => match args.next().and_then(|v| parse_range(&v)) {
+                Some((lo, hi)) => arm_disasm = Some((lo & 0x1F_FFFC, hi & 0x1F_FFFF)),
+                None => return usage("--arm-disasm needs LO-HI (hex, sound RAM)"),
             },
             "--watch" => match args.next().and_then(|v| {
                 let (v, w) = v.strip_suffix(":w").map_or((v.as_str(), false), |v| (v, true));
@@ -275,6 +282,13 @@ fn main() -> ExitCode {
         top.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
         for (a, n) in top.iter().take(12) {
             eprintln!("aram read {a:08X} x{n}");
+        }
+    }
+    if let Some((lo, hi)) = arm_disasm {
+        for a in (lo..=hi).step_by(4) {
+            let o = a as usize;
+            let op = u32::from_le_bytes(dc.bus.aram[o..o + 4].try_into().unwrap());
+            eprintln!("arm {a:06X}: {op:08X}  {}", orange_core::aica::arm::cpu::disasm::arm(op, a));
         }
     }
     if let Some(w) = &dc.bus.aica.arm_watch {
