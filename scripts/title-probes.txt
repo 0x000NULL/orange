@@ -1,0 +1,17 @@
+# The nightly's title probes (scripts/title-probes.sh). One per line:
+#   name | disc, relative to ORANGE_ROMS (its whole folder is copied) | fields | checks
+# Checks are floors on what a run measured: exit=0, unimpl=0 (no unimplemented instruction),
+# renders>=N (STARTRENDER writes), ch2>=N (005F6808h writes), gd17>=N (GD reads). The floors are
+# the values measured at c399a0b on the Linux box (2026-10-19); runs are deterministic, so a floor
+# missed is a change in behaviour. They move only by hand, in a commit that says why (a fix can
+# lower a count, e.g. fewer watchdog restarts: then the floor moves with the reason).
+recv     | Resident Evil - Code - Veronica (USA)/Resident Evil - Code - Veronica (USA).m3u | 900 | exit=0 unimpl=0 renders>=397 ch2>=1626 gd17>=25
+sa2      | Sonic Adventure 2 (USA) (En,Ja,Fr,De,Es)/Sonic Adventure 2 (USA) (En,Ja,Fr,De,Es).chd | 900 | exit=0 unimpl=0 gd17>=8
+# MvC2 sits in its address-error loop (docs/COMPAT.md), counted as unimplemented
+mvc2     | Marvel vs. Capcom 2 (USA)/Marvel vs. Capcom 2 (USA).chd | 900 | exit=0 gd17>=26
+ctaxi    | Crazy Taxi (USA)/Crazy Taxi (USA).chd | 900 | exit=0 unimpl=0 renders>=7 ch2>=770 gd17>=113
+# Sega Rally 2 stops at an illegal instruction right after its entry (0WINCEOS.BIN)
+rally2   | Sega Rally 2 (USA)/Sega Rally 2 (USA).chd | 900 | exit=0
+soulcal  | Soulcalibur (USA)/Soulcalibur (USA).chd | 900 | exit=0 unimpl=0 renders>=1 ch2>=337 gd17>=28
+pstone2  | Power Stone 2 (USA)/Power Stone 2 (USA).chd | 900 | exit=0 unimpl=0 gd17>=12
+shenmue  | Shenmue (USA)/Shenmue (USA) (Disc 1).chd | 900 | exit=0 unimpl=0 renders>=1 ch2>=111 gd17>=193
