@@ -281,7 +281,15 @@ fn main() -> ExitCode {
         for (addr, e) in rest {
             eprintln!("aica arm {addr:08X} r {} w {} last {:08X} first pc {:08X}", e.reads, e.writes, e.last, e.first_pc);
         }
-        eprintln!("{}", census.borrow());
+        let census = census.borrow();
+        eprintln!("{census}");
+        // each texture, with how many bytes of its 16-bit span in video RAM are non-zero (whether
+        // anything was uploaded there)
+        for (&(addr, w, h, bits), n) in census.seen.iter().take(32) {
+            let span = dc.bus.vram.get(addr as usize..(addr + w * h * 2) as usize).unwrap_or(&[]);
+            let nz = span.iter().filter(|&&b| b != 0).count();
+            eprintln!("tex {addr:06X} {w}x{h} bits31-26 {bits:02X} polys {n} nonzero {nz}/{}", span.len());
+        }
         eprintln!("mailbox: {:?}", dc.mailbox());
         let ex: Vec<String> = dc.cpu.exc_log.iter().map(|(c, spc)| format!("{c:03X}@{spc:08X}")).collect();
         eprintln!("exceptions (first {}): {}", ex.len(), ex.join(" "));
@@ -453,6 +461,8 @@ struct TexCensus {
     code: [u64; 8],
     bit30: u64,
     bit26: u64,
+    /// Each distinct texture: (address, width, height, word-3 bits 31-26) -> polygons using it.
+    seen: std::collections::BTreeMap<(u32, u32, u32, u32), u64>,
 }
 
 impl TexCensus {
@@ -466,6 +476,8 @@ impl TexCensus {
             self.code[(w >> 27 & 7) as usize] += 1;
             self.bit30 += (w >> 30 & 1) as u64;
             self.bit26 += (w >> 26 & 1) as u64;
+            let key = ((w & 0x1F_FFFF) << 3, 8 << (p.words[2] & 7), 8 << (p.words[2] >> 3 & 7), w >> 26);
+            *self.seen.entry(key).or_default() += 1;
         }
     }
 }
