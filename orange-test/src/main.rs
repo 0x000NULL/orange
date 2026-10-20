@@ -30,6 +30,8 @@ fn main() -> ExitCode {
     let mut tex_candidates: Vec<(u32, u32, u32, PathBuf)> = Vec::new();
     let mut tex_stats: Vec<(u32, u32, u32)> = Vec::new();
     let mut timeline: Option<u32> = None;
+    let mut census_from = 0u32;
+    let mut tex_rough: Vec<(u32, u32, u32, bool)> = Vec::new();
     let mut shot: Option<PathBuf> = None;
     let mut shot_every: Option<u32> = None;
     let mut ta_dump: Option<PathBuf> = None;
@@ -123,6 +125,27 @@ fn main() -> ExitCode {
                 None => return usage("--tex-stats needs ADDR:WxH (hex address in texture memory)"),
             },
             // N -> one line of counters every N fields (diagnostics)
+            // N -> the texture census counts renders from field N on (diagnostics)
+            // ADDR:WxH[:vq] -> the smoothness of each 16-bit decode (pre-registered
+            // 2026-10-20; counts only)
+            "--tex-roughness" => match args.next().and_then(|v| {
+                let mut p = v.split(':');
+                let addr = u32::from_str_radix(p.next()?, 16).ok()?;
+                let (w, h) = p.next()?.split_once('x')?;
+                let vq = match p.next() {
+                    None => false,
+                    Some("vq") => true,
+                    Some(_) => return None,
+                };
+                Some((addr, w.parse().ok()?, h.parse().ok()?, vq))
+            }) {
+                Some(t) => tex_rough.push(t),
+                None => return usage("--tex-roughness needs ADDR:WxH[:vq] (hex address in texture memory)"),
+            },
+            "--census-from" => match args.next().and_then(|v| v.parse::<u32>().ok()) {
+                Some(n) => census_from = n,
+                None => return usage("--census-from needs a field number"),
+            },
             "--timeline" => match args.next().and_then(|v| v.parse::<u32>().ok()).filter(|&n| n > 0) {
                 Some(n) => timeline = Some(n),
                 None => return usage("--timeline needs a number of fields"),
@@ -234,6 +257,9 @@ fn main() -> ExitCode {
     let t0 = std::time::Instant::now();
     let c0 = dc.cpu.cycles;
     for n in 1..=frames {
+        if n == census_from {
+            *census.borrow_mut() = TexCensus::default();
+        }
         dc.run_field();
         if let Some(every) = timeline
             && n % every == 0
@@ -314,6 +340,11 @@ fn main() -> ExitCode {
         }
         let census = census.borrow();
         eprintln!("{census}");
+        let mut types: Vec<(&u32, &u64)> = census.types.iter().collect();
+        types.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+        for (w0, n) in types.iter().take(16) {
+            eprintln!("tex census type {w0:08X} polys {n}");
+        }
         let ta = &dc.bus.pvr.ta;
         eprintln!("ta skipped {}", ta.skipped);
         eprintln!("ta packet kinds {:?}", ta.kinds);
@@ -325,9 +356,14 @@ fn main() -> ExitCode {
         // each texture, with how many bytes of its 16-bit span in video RAM are non-zero (whether
         // anything was uploaded there)
         for (&(addr, w, h, bits), n) in census.seen.iter().take(32) {
-            let span = dc.bus.vram.get(addr as usize..(addr + w * h * 2) as usize).unwrap_or(&[]);
-            let nz = span.iter().filter(|&&b| b != 0).count();
-            eprintln!("tex {addr:06X} {w}x{h} bits31-26 {bits:02X} polys {n} nonzero {nz}/{}", span.len());
+            // texture addresses are in the 64-bit area: each byte through the same mapping the
+            // decoders use
+            let vram = &dc.bus.vram;
+            let span = (w * h * 2) as usize;
+            let nz = (addr as usize..addr as usize + span)
+                .filter(|&at| vram[orange_core::pvr::vram64_to_32(at & (vram.len() - 1))] != 0)
+                .count();
+            eprintln!("tex {addr:06X} {w}x{h} bits31-26 {bits:02X} polys {n} nonzero {nz}/{span}");
             let verts: Vec<String> =
                 census.first[&(addr, w, h, bits)].iter().map(|[x, y, u, v]| format!("({x:.1},{y:.1} uv {u:.4},{v:.4})")).collect();
             eprintln!("tex {addr:06X} first strip x,y uv: {}", verts.join(" "));
@@ -363,6 +399,10 @@ fn main() -> ExitCode {
         for (a, n) in top.iter().take(12) {
             eprintln!("aram read {a:08X} x{n}");
         }
+    }
+    for &(addr, w, h, vq) in &tex_rough {
+        let r = tex_roughness(&dc.bus.vram, addr, w, h, vq);
+        eprintln!("tex-roughness {addr:06X} {w}x{h}{} {r}", if vq { " vq" } else { "" });
     }
     for &(addr, w, h) in &tex_stats {
         for l in vq_nibble_stats(&dc.bus.vram, addr, w, h) {
@@ -506,6 +546,8 @@ const CANDIDATES: [(&str, Cand, bool); 14] = {
 struct TexCensus {
     /// Renders seen.
     jobs: u64,
+    /// Polygons per global word 0 (the polygon type), textured or not.
+    types: std::collections::BTreeMap<u32, u64>,
     untextured: u64,
     code: [u64; 8],
     bit30: u64,
@@ -520,6 +562,7 @@ impl TexCensus {
     fn add(&mut self, job: &orange_core::pvr::RenderJob) {
         self.jobs += 1;
         for p in &job.polys {
+            *self.types.entry(p.words[0]).or_default() += 1;
             if !p.textured {
                 self.untextured += 1;
                 continue;
@@ -587,6 +630,64 @@ fn tex_candidate_sheet(vram: &[u8], addr: u32, w: u32, h: u32) -> orange_core::p
         }
     }
     orange_core::pvr::Frame { width: fw, height: fh, rgba }
+}
+
+/// The 16-bit texels of a twiddled texture (plain, or VQ: 2x2 blocks, 8-bit twiddled indices).
+fn texels16(vram: &[u8], addr: u32, w: u32, h: u32, vq: bool) -> Vec<u32> {
+    use orange_sw::texture::{Encoding, Texture, twiddle};
+    let len = vram.len();
+    let byte = |at: usize| vram[orange_core::pvr::vram64_to_32(at & (len - 1))] as u32;
+    let half = |at: usize| byte(at) | byte(at + 1) << 8;
+    let a = addr as usize;
+    let t = Texture { addr, width: w, height: h, encoding: Encoding::Rgb565, twiddled: true };
+    let blocks = Texture { addr, width: (w / 2).max(1), height: (h / 2).max(1), encoding: Encoding::Rgb565, twiddled: true };
+    let mut out = Vec::with_capacity((w * h) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            out.push(if vq {
+                let entry = byte(a + 2048 + blocks.index(x / 2, y / 2) as usize) as usize;
+                half(a + 8 * entry + 2 * twiddle(x & 1, y & 1) as usize)
+            } else {
+                half(a + 2 * t.index(x, y) as usize)
+            });
+        }
+    }
+    out
+}
+
+/// Pre-registered (2026-10-20): for each 16-bit encoding, the mean over 4-neighbour
+/// pairs of |dR| + |dG| + |dB| (0-1 per channel, alpha excluded); the true encoding should be the
+/// smoothest. Decisive when the lowest is at most 1/1.5 of the next. Counts only; no picture.
+fn tex_roughness(vram: &[u8], addr: u32, w: u32, h: u32, vq: bool) -> String {
+    use orange_sw::texture::Encoding;
+    let t = texels16(vram, addr, w, h, vq);
+    let (wu, hu) = (w as usize, h as usize);
+    let mut r: Vec<(&str, f64)> = [("1555", Encoding::Argb1555), ("565", Encoding::Rgb565), ("4444", Encoding::Argb4444)]
+        .into_iter()
+        .map(|(name, e)| {
+            let c: Vec<[f32; 4]> = t.iter().map(|&v| e.decode(v)).collect();
+            let d = |i: usize, j: usize| (0..3).map(|k| (c[i][k] - c[j][k]).abs() as f64).sum::<f64>();
+            let (mut sum, mut n) = (0.0, 0u64);
+            for y in 0..hu {
+                for x in 0..wu {
+                    let i = y * wu + x;
+                    if x + 1 < wu {
+                        sum += d(i, i + 1);
+                        n += 1;
+                    }
+                    if y + 1 < hu {
+                        sum += d(i, i + wu);
+                        n += 1;
+                    }
+                }
+            }
+            (name, if n == 0 { 0.0 } else { sum / n as f64 })
+        })
+        .collect();
+    let all = r.iter().map(|(n, v)| format!("{n} {v:.4}")).collect::<Vec<_>>().join(" ");
+    r.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let verdict = if r[0].1 * 1.5 <= r[1].1 { format!("decisive: {}", r[0].0) } else { "inconclusive".to_string() };
+    format!("{all}: {verdict}")
 }
 
 /// Counts for 1555 vs. 4444 on a VQ texture (twiddled 2x2 blocks, 8-bit twiddled indices: settled
@@ -692,4 +793,82 @@ fn save_png(path: &std::path::Path, f: &orange_core::pvr::Frame) -> Result<(), B
 fn parse_range(v: &str) -> Option<(u32, u32)> {
     let (lo, hi) = v.split_once('-')?;
     Some((u32::from_str_radix(lo, 16).ok()?, u32::from_str_radix(hi, 16).ok()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Our own 128x128 RGBA texture (0-1 per channel): a smooth gradient, a photo-like field
+    /// (low-frequency waves plus fine noise), or flat white glyphs on transparent black.
+    fn synthetic(kind: &str) -> Vec<[f32; 4]> {
+        let mut seed = 0x1234_5678u32;
+        let mut noise = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1 << 24) as f32 - 0.5
+        };
+        let mut out = Vec::new();
+        for y in 0..128 {
+            for x in 0..128 {
+                let (fx, fy) = (x as f32 / 127.0, y as f32 / 127.0);
+                out.push(match kind {
+                    "gradient" => [1.0, fx, fy, (fx + fy) / 2.0],
+                    "photo" => {
+                        let w = |a: f32, b: f32, p: f32| 0.5 + 0.35 * (a * fx * 6.3 + b * fy * 6.3 + p).sin();
+                        let n = 0.04;
+                        [1.0, w(1.3, 0.4, 0.0) + n * noise(), w(0.5, 1.7, 1.0) + n * noise(), w(2.1, 1.1, 2.0) + n * noise()]
+                    }
+                    _ => {
+                        let on = (x % 16 < 10) && (y % 16 < 12) && ((x / 16 + y / 16) % 3 != 0) && (x % 4 != 1 || y % 16 < 3);
+                        if on { [1.0, 1.0, 1.0, 1.0] } else { [0.0, 0.0, 0.0, 0.0] }
+                    }
+                });
+            }
+        }
+        out
+    }
+
+    fn encode(e: &str, [a, r, g, b]: [f32; 4]) -> u32 {
+        let q = |v: f32, bits: u32| (v.clamp(0.0, 1.0) * ((1 << bits) - 1) as f32).round() as u32;
+        match e {
+            "1555" => q(a, 1) << 15 | q(r, 5) << 10 | q(g, 5) << 5 | q(b, 5),
+            "565" => q(r, 5) << 11 | q(g, 6) << 5 | q(b, 5),
+            _ => q(a, 4) << 12 | q(r, 4) << 8 | q(g, 4) << 4 | q(b, 4),
+        }
+    }
+
+    /// Writes a twiddled 128x128 texture at `addr` (64-bit area) in video RAM.
+    fn upload(vram: &mut [u8], addr: u32, texels: &[u32]) {
+        let t =
+            orange_sw::texture::Texture { addr, width: 128, height: 128, encoding: orange_sw::texture::Encoding::Rgb565, twiddled: true };
+        for y in 0..128u32 {
+            for x in 0..128u32 {
+                let at = (addr + 2 * t.index(x, y)) as usize;
+                let v = texels[(y * 128 + x) as usize];
+                vram[orange_core::pvr::vram64_to_32(at)] = v as u8;
+                vram[orange_core::pvr::vram64_to_32(at + 1)] = (v >> 8) as u8;
+            }
+        }
+    }
+
+    #[test]
+    fn the_roughness_control_picks_the_true_encoding() {
+        // the control (2026-10-20): decisive and right on gradients and photo-like
+        // fields, allowed to be inconclusive on flat glyphs
+        let mut vram = vec![0u8; 8 << 20];
+        for kind in ["gradient", "photo", "glyphs"] {
+            let tex = synthetic(kind);
+            for e in ["1555", "565", "4444"] {
+                let texels: Vec<u32> = tex.iter().map(|&c| encode(e, c)).collect();
+                upload(&mut vram, 0x10_0000, &texels);
+                let r = tex_roughness(&vram, 0x10_0000, 128, 128, false);
+                println!("control {kind} as {e}: {r}");
+                if kind != "glyphs" {
+                    assert!(r.ends_with(&format!("decisive: {e}")), "{kind} as {e}: {r}");
+                } else {
+                    assert!(r.ends_with("inconclusive") || r.ends_with(&format!("decisive: {e}")), "{kind} as {e}: {r}");
+                }
+            }
+        }
+    }
 }
