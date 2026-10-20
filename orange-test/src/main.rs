@@ -249,7 +249,14 @@ fn main() -> ExitCode {
         for l in &a.log {
             eprintln!("aica: {l}");
         }
-        for (addr, e) in a.other.iter().take(96) {
+        // the channel registers as one line (a driver touches hundreds), everything else in full
+        let (chan, rest): (Vec<_>, Vec<_>) = a.other.iter().partition(|(addr, _)| (0x0080_0000..0x0080_2000).contains(*addr));
+        if !chan.is_empty() {
+            let w: u64 = chan.iter().map(|(_, e)| e.writes).sum();
+            let r: u64 = chan.iter().map(|(_, e)| e.reads).sum();
+            eprintln!("aica arm 00800000-00801FFF: {} addresses, r {r} w {w}", chan.len());
+        }
+        for (addr, e) in rest {
             eprintln!("aica arm {addr:08X} r {} w {} last {:08X} first pc {:08X}", e.reads, e.writes, e.last, e.first_pc);
         }
         eprintln!("mailbox: {:?}", dc.mailbox());

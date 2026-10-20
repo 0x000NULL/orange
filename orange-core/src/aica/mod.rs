@@ -64,7 +64,9 @@ pub struct ArmWatch {
 }
 
 /// At most this many addresses in `other` (a runaway ARM would otherwise log every fetch).
-const OTHER_MAX: usize = 1024;
+/// (Drivers touch over a thousand register bytes during their start-up: 1024 cut SA2's, RE:CV's
+/// and MvC2's logs short before their timer set-up.)
+const OTHER_MAX: usize = 16_384;
 
 impl Default for Aica {
     fn default() -> Self {
