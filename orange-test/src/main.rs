@@ -357,6 +357,12 @@ fn main() -> ExitCode {
         for (w0, n) in types.iter().take(16) {
             eprintln!("tex census type {w0:08X} polys {n}");
         }
+        let h = &dc.bus.holly;
+        for b in 0..32 {
+            if h.raised[b] + h.acked[b] > 0 {
+                eprintln!("holly 6900 bit {b} raised {} acked {}", h.raised[b], h.acked[b]);
+            }
+        }
         let ta = &dc.bus.pvr.ta;
         eprintln!("ta skipped {}", ta.skipped);
         eprintln!("ta packet kinds {:?}", ta.kinds);

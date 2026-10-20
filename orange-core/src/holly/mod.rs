@@ -40,6 +40,9 @@ pub struct Holly {
     pub status: [u32; 3],
     /// Masks by group (level) and status register.
     pub mask: [[u32; 3]; 3],
+    /// Per bit of 005F6900h: times raised, and times a write cleared it while set (diagnostics).
+    pub raised: [u64; 32],
+    pub acked: [u64; 32],
 }
 
 impl Holly {
@@ -59,7 +62,15 @@ impl Holly {
     pub fn write(&mut self, a: u32, v: u32) {
         let a = a & !3;
         if a < MASK_BASE {
-            self.status[((a - STATUS_BASE) / 4) as usize] &= !v;
+            let r = ((a - STATUS_BASE) / 4) as usize;
+            if r == 0 {
+                for b in 0..32 {
+                    if v & self.status[0] & 1 << b != 0 {
+                        self.acked[b] += 1;
+                    }
+                }
+            }
+            self.status[r] &= !v;
             return;
         }
         if let (g, Some(r)) = Self::mask_slot(a) {
@@ -76,6 +87,11 @@ impl Holly {
     }
 
     pub fn raise(&mut self, bits: u32) {
+        for b in 0..32 {
+            if bits & 1 << b != 0 {
+                self.raised[b] += 1;
+            }
+        }
         self.status[0] |= bits;
     }
 

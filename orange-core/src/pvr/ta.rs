@@ -32,6 +32,15 @@
 //!   and 808C00AAh), its meaning unknown. Words 6-7 of a float-colour vertex's first half (SA2:
 //!   0.5774 = 1/sqrt 3, a unit-vector component) are unknown and unused. Other global types are
 //!   not parsed yet: their vertices are counted in `skipped`, not drawn.
+//! - **Sprites (determined by testing, 2026-10-20; hypotheses):** a kind-5 packet is a
+//!   global like kind 4 and opens its list the same way (word 0 bits 26-24: Crazy Taxi's A0000009h
+//!   list 0, A2000009h list 2); without that, list 0's end raised nothing and Crazy Taxi stopped
+//!   starting renders. Word 4 is the quad's packed ARGB colour (FFFFFFFFh seen), word 5 kept as the
+//!   offset. Each vertex packet after it is a 64-byte quad: x, y, z of corners A, B, C, then x, y of
+//!   D (its z and u, v ours: A + C - B, a parallelogram), a word not used (unknown), then u, v of
+//!   A, B and C as 16-bit halves (each the top half of a float, u high). Its second 32 bytes start
+//!   with C's y, a float, not a kind. Only textured sprites (word 0 bit 3) have been seen; others
+//!   are counted in `skipped`.
 //!
 //! Every packet is kept in `packets`, and the parsed polygons in `polys`.
 
@@ -91,6 +100,10 @@ pub struct Ta {
     face: [f32; 4],
     /// A float-colour vertex's first half, waiting for its second (and whether it ends a strip).
     half: Option<(Vertex, bool)>,
+    /// A sprite quad's first 32 bytes, waiting for its second.
+    sprite_half: Option<[u32; 8]>,
+    /// The current sprite global's colour (word 4) and offset (word 5).
+    sprite_colour: (u32, u32),
 }
 
 /// How a polygon type's vertices carry their colour: word 0 bits 5-4 (hypothesis, module notes).
@@ -137,6 +150,15 @@ fn parsed_type(w0: u32) -> bool {
 impl Ta {
     fn vertex(&mut self, p: &[u32; 8]) {
         let Some(poly) = self.polys.last() else { return };
+        if poly.words[0] >> 29 == 5 {
+            if poly.textured {
+                self.sprite_half = Some(*p);
+            } else {
+                self.skipped += 1;
+                *self.skipped_by.entry(poly.words[0]).or_default() += 1;
+            }
+            return;
+        }
         let Some(form) = colour_form(poly.words[0]) else {
             self.skipped += 1;
             *self.skipped_by.entry(poly.words[0]).or_default() += 1;
@@ -172,6 +194,22 @@ impl Ta {
         self.push(v, end);
     }
 
+    /// A sprite quad from its two halves, as one strip A, B, D, C.
+    fn sprite(&mut self, a: &[u32; 8], b: &[u32; 8]) {
+        let f = f32::from_bits;
+        let uv = |w: u32| [f(w & 0xFFFF_0000), f(w << 16)];
+        let (base, offset) = self.sprite_colour;
+        let corner = |p: [f32; 3], t: [f32; 2]| Vertex { x: p[0], y: p[1], z: p[2], u: t[0], v: t[1], base, offset };
+        let (pa, pb, pc) = ([f(a[1]), f(a[2]), f(a[3])], [f(a[4]), f(a[5]), f(a[6])], [f(a[7]), f(b[0]), f(b[1])]);
+        let (ta, tb, tc) = (uv(b[5]), uv(b[6]), uv(b[7]));
+        let pd = [f(b[2]), f(b[3]), pa[2] + pc[2] - pb[2]];
+        let td = [ta[0] + tc[0] - tb[0], ta[1] + tc[1] - tb[1]];
+        self.strip.clear();
+        for (i, v) in [corner(pa, ta), corner(pb, tb), corner(pd, td), corner(pc, tc)].into_iter().enumerate() {
+            self.push(v, i == 3);
+        }
+    }
+
     fn push(&mut self, v: Vertex, end: bool) {
         self.strip.push(v);
         if end {
@@ -194,6 +232,11 @@ impl Ta {
         p.copy_from_slice(&self.pending);
         self.pending.clear();
         self.packets.push(p);
+        if let Some(first) = self.sprite_half.take() {
+            // a sprite quad's second half: its word 0 is C's y, not a kind
+            self.sprite(&first, &p);
+            return 0;
+        }
         if let Some((v, end)) = self.half.take() {
             // the second half of a 64-byte vertex: its word 0 is a float, not a kind
             self.second_half(v, end, &p);
@@ -201,10 +244,11 @@ impl Ta {
         }
         self.kinds[(p[0] >> 29) as usize] += 1;
         match p[0] >> 29 {
-            4 => {
+            4 | 5 => {
                 let list = *self.list.get_or_insert(p[0] >> 24 & 7);
                 self.strip.clear();
                 self.face = [p[4], p[5], p[6], p[7]].map(f32::from_bits);
+                self.sprite_colour = (p[4], p[5]);
                 self.polys.push(Poly { list, words: [p[0], p[1], p[2], p[3]], textured: p[0] & 8 != 0, strips: Vec::new() });
                 0
             }
@@ -228,6 +272,7 @@ impl Ta {
         self.polys.clear();
         self.strip.clear();
         self.half = None;
+        self.sprite_half = None;
     }
 }
 
@@ -331,6 +376,34 @@ mod tests {
         // clamped: A below 0 -> 0, offset R -0.87 -> 0, offset G 2.0 -> 1
         assert_eq!((s[0][0].base, s[0][2].base, s[0][2].offset), (0x00_FF_80_00, 0xFF_FF_80_00, 0x00_00_FF_00));
         assert_eq!(ta.kinds[4], 1, "the second halves are not counted as kinds");
+    }
+
+    #[test]
+    fn a_sprite_global_opens_its_list_and_its_quads_take_64_bytes() {
+        // Crazy Taxi's word pattern (observed: A0000009h, list 0) on our own data; the second
+        // half starts with C's y = 0.0, which read as a kind would end the list
+        let fl = |v: f32| v.to_bits();
+        let half = |u: f32, v: f32| fl(u) & 0xFFFF_0000 | fl(v) >> 16;
+        let mut ta = Ta::default();
+        send(&mut ta, [0xA000_0009, 0x8000_0000, 0, 0x1408_0010, 0xFF80_4020, 0, 0, 0]);
+        // A (10,16), B (26,16), C (26,0), D (10,0): C's y is 0.0
+        send(&mut ta, [0xF000_0000, fl(10.0), fl(16.0), fl(2.0), fl(26.0), fl(16.0), fl(2.0), fl(26.0)]);
+        send(&mut ta, [fl(0.0), fl(2.0), fl(10.0), fl(0.0), 0x4C4C_4C4C, half(0.0, 0.5), half(1.0, 0.5), half(1.0, 0.75)]);
+        let raised: u32 = [0u32; 8].iter().map(|&w| ta.write(w)).sum();
+        assert_eq!(raised, 1 << 7, "list 0's end, raised once");
+        assert_eq!((ta.polys.len(), ta.skipped, ta.kinds[5], ta.kinds[0]), (1, 0, 1, 1));
+        let s = &ta.polys[0].strips;
+        assert_eq!((ta.polys[0].list, ta.polys[0].textured, s.len(), s[0].len()), (0, true, 1, 4));
+        let xy: Vec<_> = s[0].iter().map(|v| (v.x, v.y, v.u, v.v, v.base)).collect();
+        assert_eq!(
+            xy,
+            [
+                (10.0, 16.0, 0.0, 0.5, 0xFF80_4020),
+                (26.0, 16.0, 1.0, 0.5, 0xFF80_4020),
+                (10.0, 0.0, 0.0, 0.75, 0xFF80_4020),
+                (26.0, 0.0, 1.0, 0.75, 0xFF80_4020)
+            ]
+        );
     }
 
     #[test]
