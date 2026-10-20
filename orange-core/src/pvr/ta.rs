@@ -32,6 +32,14 @@
 //!   and 808C00AAh), its meaning unknown. Words 6-7 of a float-colour vertex's first half (SA2:
 //!   0.5774 = 1/sqrt 3, a unit-vector component) are unknown and unused. Other global types are
 //!   not parsed yet: their vertices are counted in `skipped`, not drawn.
+//! - **Colour form 11 and global bit 0 (determined by testing, 2026-10-20;
+//!   hypotheses, pre-stated):** form 11 (808C00BEh, 808C00BCh, 808C003Eh, ...)
+//!   is parsed as form 10: 32-byte vertices, word 6 a float scaling the face colour in the
+//!   global's words 4-7, word 7 kept unused (an alternative, an earlier global's face colour
+//!   reused, is recorded and not adopted). A kind-4 global with bit 0 set is 64 bytes: the next
+//!   packet (its word 0 a float, e.g. 3F800000h, counted as kind 1 before) is its second half,
+//!   eight floats taken as unknown and unused; its vertices follow the colour form as without
+//!   bit 0, parsed for forms 10 and 11 only (where seen).
 //! - **Sprites (determined by testing, 2026-10-20; hypotheses):** a kind-5 packet is a
 //!   global like kind 4 and opens its list the same way (word 0 bits 26-24: Crazy Taxi's A0000009h
 //!   list 0, A2000009h list 2); without that, list 0's end raised nothing and Crazy Taxi stopped
@@ -104,6 +112,12 @@ pub struct Ta {
     sprite_half: Option<[u32; 8]>,
     /// The current sprite global's colour (word 4) and offset (word 5).
     sprite_colour: (u32, u32),
+    /// A global with bit 0 set: its second 32 bytes come next.
+    global_half: bool,
+    /// 64-byte (bit-0) globals received, and those of colour form 00 or 01 (never seen: each
+    /// one is to be reviewed, not silently consumed; diagnostics, never cleared).
+    pub bit0_globals: u64,
+    pub bit0_unreviewed: u64,
 }
 
 /// How a polygon type's vertices carry their colour: word 0 bits 5-4 (hypothesis, module notes).
@@ -123,16 +137,17 @@ fn pack(c: [f32; 4]) -> u32 {
 }
 
 /// The colour form of a global's vertices, if its layout has been observed (`parsed_type` for
-/// 00, bit 7 admitted; 01 and 10 only seen textured, so only parsed textured).
+/// 00, bit 7 admitted; 01, 10 and 11 only seen textured, so only parsed textured; 11 as 10; bit 0
+/// (a 64-byte global) only seen with 10 and 11).
 pub fn colour_form(w0: u32) -> Option<ColourForm> {
-    if w0 & 0x41 != 0 {
+    if w0 & 0x40 != 0 {
         return None;
     }
-    let textured = w0 & 8 != 0;
+    let (textured, bit0) = (w0 & 8 != 0, w0 & 1 != 0);
     match w0 >> 4 & 3 {
-        0 => parsed_type(w0 & !0x80).then_some(ColourForm::Packed),
-        1 if textured => Some(ColourForm::Float),
-        2 if textured => Some(ColourForm::Intensity),
+        0 if !bit0 => parsed_type(w0 & !0x80).then_some(ColourForm::Packed),
+        1 if textured && !bit0 => Some(ColourForm::Float),
+        2 | 3 if textured => Some(ColourForm::Intensity),
         _ => None,
     }
 }
@@ -232,6 +247,10 @@ impl Ta {
         p.copy_from_slice(&self.pending);
         self.pending.clear();
         self.packets.push(p);
+        if std::mem::take(&mut self.global_half) {
+            // a 64-byte global's second half (bit 0): its word 0 is a float, not a kind
+            return 0;
+        }
         if let Some(first) = self.sprite_half.take() {
             // a sprite quad's second half: its word 0 is C's y, not a kind
             self.sprite(&first, &p);
@@ -249,6 +268,11 @@ impl Ta {
                 self.strip.clear();
                 self.face = [p[4], p[5], p[6], p[7]].map(f32::from_bits);
                 self.sprite_colour = (p[4], p[5]);
+                self.global_half = p[0] >> 29 == 4 && p[0] & 1 != 0;
+                if self.global_half {
+                    self.bit0_globals += 1;
+                    self.bit0_unreviewed += (p[0] >> 4 & 3 < 2) as u64;
+                }
                 self.polys.push(Poly { list, words: [p[0], p[1], p[2], p[3]], textured: p[0] & 8 != 0, strips: Vec::new() });
                 0
             }
@@ -273,6 +297,7 @@ impl Ta {
         self.strip.clear();
         self.half = None;
         self.sprite_half = None;
+        self.global_half = false;
     }
 }
 
@@ -407,13 +432,36 @@ mod tests {
     }
 
     #[test]
+    fn form_11_reads_as_form_10_and_bit_0_globals_take_64_bytes() {
+        // Crazy Taxi's word patterns (observed: 808C00BEh; 808C00AFh with its float-led second
+        // half) on our own data
+        let fl = |v: f32| v.to_bits();
+        let mut ta = Ta::default();
+        send(&mut ta, [0x808C_00BE, 0, 0, 0x0000_1000, fl(1.0), fl(0.5), fl(1.0), fl(0.25)]);
+        send(&mut ta, [0xF000_0000, fl(1.0), fl(2.0), fl(1.0), fl(0.5), fl(0.75), fl(0.5), 0]);
+        // bit 0: the second half's word 0 is 0.0 here, which read as a kind would end the list
+        send(&mut ta, [0x808C_00AF, 0, 0, 0x0000_1000, fl(1.0), fl(1.0), fl(1.0), fl(1.0)]);
+        send(&mut ta, [fl(0.0), fl(0.2), fl(0.2), fl(0.2), 0, fl(1.0), fl(1.0), fl(1.0)]);
+        send(&mut ta, [0xF000_0000, fl(3.0), fl(4.0), fl(1.0), 0, 1, fl(1.0), 0]);
+        let raised: u32 = [0u32; 8].iter().map(|&w| ta.write(w)).sum();
+        assert_eq!(raised, 1 << 7, "list 0 ends once, at the real end");
+        assert_eq!((ta.polys.len(), ta.skipped, ta.kinds[0]), (2, 0, 1));
+        assert_eq!(ta.polys[0].strips[0][0].base, 0xFF_40_80_20, "form 11 as form 10: face x 0.5");
+        let v = ta.polys[1].strips[0][0];
+        assert_eq!((v.x, v.y, v.base), (3.0, 4.0, 0xFF_FF_FF_FF), "bit 0: the vertex after the 64-byte global");
+    }
+
+    #[test]
     fn the_colour_form_field() {
         assert_eq!(colour_form(0x828C_000A), Some(ColourForm::Packed));
         assert_eq!(colour_form(0x828C_000E), Some(ColourForm::Packed));
         assert_eq!(colour_form(0x828C_008A), Some(ColourForm::Packed), "bit 7: no layout change");
         assert_eq!(colour_form(0x828C_0028), Some(ColourForm::Intensity));
         assert_eq!(colour_form(0x808C_009E), Some(ColourForm::Float));
-        assert_eq!(colour_form(0x828C_0038), None, "11: not observed");
+        assert_eq!(colour_form(0x828C_0038), Some(ColourForm::Intensity), "11 as 10");
+        assert_eq!(colour_form(0x808C_00AF), Some(ColourForm::Intensity), "bit 0 with 10");
+        assert_eq!(colour_form(0x808C_000B), None, "bit 0 with 00: not observed");
+        assert_eq!(colour_form(0x808C_0019), None, "bit 0 with 01: not observed");
         assert_eq!(colour_form(0x828C_0022), None, "intensity untextured: not observed");
         assert_eq!(colour_form(0x8280_0010), None, "float untextured: not observed");
         assert_eq!(colour_form(0x828C_004A), None, "bit 6");
