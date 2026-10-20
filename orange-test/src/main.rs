@@ -178,7 +178,14 @@ fn main() -> ExitCode {
         }
     }
     dc.regs_at = regs_at.map(|pc| (pc, Vec::new()));
-    dc.render_hook = Some(Box::new(orange_sw::render_job));
+    // the texture-code census (counts only): textured polygons per word-3 code (bits 29-27), with
+    // bit 30 and bit 26 counted beside them, over every render
+    let census = std::rc::Rc::new(std::cell::RefCell::new(TexCensus::default()));
+    let c = census.clone();
+    dc.render_hook = Some(Box::new(move |job, vram| {
+        c.borrow_mut().add(job);
+        orange_sw::render_job(job, vram)
+    }));
     if pcs {
         dc.pc_ring = Some(orange_core::PcRing {
             freeze_on_exception: pcs_exc,
@@ -274,6 +281,7 @@ fn main() -> ExitCode {
         for (addr, e) in rest {
             eprintln!("aica arm {addr:08X} r {} w {} last {:08X} first pc {:08X}", e.reads, e.writes, e.last, e.first_pc);
         }
+        eprintln!("{}", census.borrow());
         eprintln!("mailbox: {:?}", dc.mailbox());
         let ex: Vec<String> = dc.cpu.exc_log.iter().map(|(c, spc)| format!("{c:03X}@{spc:08X}")).collect();
         eprintln!("exceptions (first {}): {}", ex.len(), ex.join(" "));
@@ -398,54 +406,115 @@ fn usage(why: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
-/// The fixed candidate list (2026-10-20), decided before looking: three 16-bit
-/// encodings and YUV422 (two texels per 32-bit word, U Y0 V Y1 from the low byte, BT.601), each
-/// twiddled (EP0725366) and in scan order. Ours; nothing here is a decision.
-const CANDIDATES: [(&str, Option<orange_sw::texture::Encoding>, bool); 8] = {
+/// How a candidate reads texels (fixed lists of 2026-10-20).
+#[derive(Clone, Copy)]
+enum Cand {
+    /// 2 bytes per texel in one encoding.
+    Plain(orange_sw::texture::Encoding),
+    /// Two texels per 32-bit word: U Y0 V Y1 from the low byte, BT.601.
+    Yuv422,
+    /// VQ (only plausible with texture word bit 30): a 2048-byte codebook at the address, 256
+    /// entries of a 2x2 block of 16-bit texels (twiddled within the block), then one 8-bit index
+    /// per 2x2 block. The block shape is the simplest VQ block, not sourced (CLEAN-ROOM); the
+    /// 256-entry book follows from the 8-bit index (hypothesis).
+    Vq(orange_sw::texture::Encoding),
+}
+
+/// The fixed candidate list, decided before looking: the three 16-bit encodings and YUV422, then
+/// VQ in the three encodings, each twiddled (EP0725366) and in scan order (for VQ: the order of
+/// the indices). Ours; nothing here is a decision.
+const CANDIDATES: [(&str, Cand, bool); 14] = {
     use orange_sw::texture::Encoding::*;
     [
-        ("1555 tw", Some(Argb1555), true),
-        ("565 tw", Some(Rgb565), true),
-        ("4444 tw", Some(Argb4444), true),
-        ("yuv422 tw", None, true),
-        ("1555 scan", Some(Argb1555), false),
-        ("565 scan", Some(Rgb565), false),
-        ("4444 scan", Some(Argb4444), false),
-        ("yuv422 scan", None, false),
+        ("1555 tw", Cand::Plain(Argb1555), true),
+        ("565 tw", Cand::Plain(Rgb565), true),
+        ("4444 tw", Cand::Plain(Argb4444), true),
+        ("yuv422 tw", Cand::Yuv422, true),
+        ("1555 scan", Cand::Plain(Argb1555), false),
+        ("565 scan", Cand::Plain(Rgb565), false),
+        ("4444 scan", Cand::Plain(Argb4444), false),
+        ("yuv422 scan", Cand::Yuv422, false),
+        ("vq1555 tw", Cand::Vq(Argb1555), true),
+        ("vq565 tw", Cand::Vq(Rgb565), true),
+        ("vq4444 tw", Cand::Vq(Argb4444), true),
+        ("vq1555 scan", Cand::Vq(Argb1555), false),
+        ("vq565 scan", Cand::Vq(Rgb565), false),
+        ("vq4444 scan", Cand::Vq(Argb4444), false),
     ]
 };
 
-/// The texture at `addr` (w x h, 2 bytes per texel) decoded under each candidate, side by side in
-/// `CANDIDATES` order, alpha forced opaque.
+/// The texture at `addr` (w x h) decoded under each candidate, side by side in `CANDIDATES`
+/// order: colour on the top row (alpha forced opaque), alpha as grey on the bottom row (supporting
+/// evidence only).
+/// Polygons per texture code over a run (counts only; CLEAN-ROOM: word 3's fields are hypotheses).
+#[derive(Default)]
+struct TexCensus {
+    untextured: u64,
+    code: [u64; 8],
+    bit30: u64,
+    bit26: u64,
+}
+
+impl TexCensus {
+    fn add(&mut self, job: &orange_core::pvr::RenderJob) {
+        for p in &job.polys {
+            if !p.textured {
+                self.untextured += 1;
+                continue;
+            }
+            let w = p.words[3];
+            self.code[(w >> 27 & 7) as usize] += 1;
+            self.bit30 += (w >> 30 & 1) as u64;
+            self.bit26 += (w >> 26 & 1) as u64;
+        }
+    }
+}
+
+impl std::fmt::Display for TexCensus {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "tex census: untextured {}", self.untextured)?;
+        for (i, n) in self.code.iter().enumerate() {
+            write!(f, " code{i} {n}")?;
+        }
+        write!(f, " bit30 {} bit26 {}", self.bit30, self.bit26)
+    }
+}
+
 fn tex_candidate_sheet(vram: &[u8], addr: u32, w: u32, h: u32) -> orange_core::pvr::Frame {
-    use orange_sw::texture::{Encoding, Texture};
+    use orange_sw::texture::{Encoding, Texture, twiddle};
     let len = vram.len();
-    let half = |at: usize| {
-        u16::from_le_bytes([
-            vram[orange_core::pvr::vram64_to_32(at & (len - 1))],
-            vram[orange_core::pvr::vram64_to_32((at + 1) & (len - 1))],
-        ]) as u32
-    };
-    let (fw, fh) = (w as usize * CANDIDATES.len(), h as usize);
+    let byte = |at: usize| vram[orange_core::pvr::vram64_to_32(at & (len - 1))] as u32;
+    let half = |at: usize| byte(at) | byte(at + 1) << 8;
+    let (fw, fh) = (w as usize * CANDIDATES.len(), 2 * h as usize);
     let mut rgba = vec![0u8; fw * fh * 4];
-    for (c, (_, enc, twiddled)) in CANDIDATES.iter().enumerate() {
-        let t = Texture { addr, width: w, height: h, encoding: enc.unwrap_or(Encoding::Rgb565), twiddled: *twiddled };
+    let a = addr as usize;
+    for (c, (_, cand, twiddled)) in CANDIDATES.iter().enumerate() {
+        let t = Texture { addr, width: w, height: h, encoding: Encoding::Rgb565, twiddled: *twiddled };
+        let blocks = Texture { addr, width: (w / 2).max(1), height: (h / 2).max(1), encoding: Encoding::Rgb565, twiddled: *twiddled };
         for y in 0..h {
             for x in 0..w {
-                let i = t.index(x, y) as usize;
-                let px = match enc {
-                    Some(e) => e.decode(half(addr as usize + 2 * i)).map(|v| (v * 255.0).round() as u8),
-                    None => {
-                        let word = addr as usize + 4 * (i / 2);
+                let px: [u8; 4] = match cand {
+                    Cand::Plain(e) => e.decode(half(a + 2 * t.index(x, y) as usize)).map(|v| (v * 255.0).round() as u8),
+                    Cand::Yuv422 => {
+                        let i = t.index(x, y) as usize;
+                        let word = a + 4 * (i / 2);
                         let (uy, vy) = (half(word), half(word + 2));
                         let (u, v) = ((uy & 255) as f32 - 128.0, (vy & 255) as f32 - 128.0);
                         let yv = if i.is_multiple_of(2) { uy >> 8 } else { vy >> 8 } as f32;
                         let k = |v: f32| v.clamp(0.0, 255.0).round() as u8;
                         [k(yv + 1.402 * v), k(yv - 0.344 * u - 0.714 * v), k(yv + 1.772 * u), 255]
                     }
+                    Cand::Vq(e) => {
+                        let entry = byte(a + 2048 + blocks.index(x / 2, y / 2) as usize) as usize;
+                        let k = twiddle(x & 1, y & 1) as usize;
+                        e.decode(half(a + 8 * entry + 2 * k)).map(|v| (v * 255.0).round() as u8)
+                    }
                 };
                 let o = ((y as usize) * fw + c * w as usize + x as usize) * 4;
                 rgba[o..o + 3].copy_from_slice(&px[..3]);
+                rgba[o + 3] = 255;
+                let o = ((y as usize + h as usize) * fw + c * w as usize + x as usize) * 4;
+                rgba[o..o + 3].fill(px[3]);
                 rgba[o + 3] = 255;
             }
         }

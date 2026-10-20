@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Title probes (the nightly; .github/workflows/nightly.yml). Each title in scripts/title-probes.txt
 # boots headless from a temporary copy of its disc folder for its fields; the run's summary line,
-# a few register-access counts and the last frame's sha256 go to <out>/<name>.log (never the frame
-# or the disc), and the probe's floors are checked. A probe below a floor is red; nothing is
-# pinned or raised automatically (floors move by hand, in a commit).
+# a few register-access counts, the texture-code census (counts only, no floors) and the last
+# frame's sha256 go to <out>/<name>.log (never the frame or the disc), and the probe's floors are
+# checked. A probe below a floor is red; nothing is pinned or raised automatically (floors move by
+# hand, in a commit).
 #
 # usage: scripts/title-probes.sh <orange-test binary> <out dir> [name...]
 # env:   ORANGE_ROMS (required: the read-only disc folder), PROBE_TMP (default /tmp),
@@ -43,6 +44,7 @@ probe() {
     grep -E '^reg (005F8014|005F6808) ' "$tmp/run.txt"
     echo "gd17 $(grep -c 'GD cmd 17 ' "$tmp/run.txt")"
     grep -m1 '^aica: running' "$tmp/run.txt"
+    grep -m1 '^tex census' "$tmp/run.txt"
     [ -f "$tmp/frame.png" ] && echo "frame sha256 $(sha256sum "$tmp/frame.png" | cut -d' ' -f1)"
   } >"$log"
   chmod -R u+w "$tmp" && rm -rf "$tmp"
