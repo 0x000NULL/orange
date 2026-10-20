@@ -11,6 +11,13 @@
 //! - pvr.html: the 16- and 32-bit colour encodings it names (ARGB1555, RGB565, ARGB4444,
 //!   ARGB8888) for palette entries (8108h) and the frame buffer (FB_W_CTRL); texels are decoded
 //!   with the same field layouts the frame-buffer writer packs (lib.rs).
+//! - **VQ** (texture word bit 30; settled 2026-10-20, determined by testing,
+//!   candidate decode; block shape the simplest VQ block, not sourced): a 2048-byte codebook at the
+//!   address (256 entries of a 2x2 block of 16-bit texels, twiddled within the block), then one
+//!   8-bit index per 2x2 block, the indices twiddled.
+//! - **Mipmaps** (texture word bit 31; determined from upload spacing, order from EP0725366:
+//!   "lowest resolution map (1x1) at the base address"): the full-size level is the chain's last,
+//!   at `mip_offset` from the address. Only that level is sampled (no LOD selection yet).
 //! - Texture memory is read through the 64-bit interface (hypothesis, as the TA's texture writes:
 //!   orange-core `bus`), so offsets go through `vram64_to_32`.
 
@@ -52,6 +59,15 @@ pub struct Texture {
     pub encoding: Encoding,
     /// Texels in the interleaved (Z) order of EP0725366, else row by row.
     pub twiddled: bool,
+    /// VQ: a codebook of 2x2 blocks, then 8-bit indices (module notes).
+    pub vq: bool,
+}
+
+/// Where a square mipmapped texture's full-size level starts, from its address: the smaller
+/// levels' bytes (16-bit texels, 1x1 up) plus 22 bytes (**observed, unexplained**: SA2's mipmapped
+/// 64x64 and 128x128 textures are spaced at the chain plus 22 bytes; CLEAN-ROOM).
+pub fn mip_offset(side: u32) -> u32 {
+    2 * (side * side - 1) / 3 + 22
 }
 
 /// The interleaved offset of texel (u, v) for a square power-of-two area: bit i of v at bit 2i,
@@ -84,9 +100,16 @@ impl Texture {
         let wrap = |t: f32, n: u32| ((t * n as f32).floor() as i64).rem_euclid(n as i64) as u32;
         let (x, y) = (wrap(u, self.width), wrap(v, self.height));
         let n = self.encoding.bytes();
-        let at = self.addr as usize + self.index(x, y) as usize * n;
         let len = vram.len();
-        let t = (0..n).fold(0u32, |t, i| t | (vram[vram64_to_32((at + i) & (len - 1))] as u32) << (8 * i));
+        let byte = |at: usize| vram[vram64_to_32(at & (len - 1))] as u32;
+        let at = if self.vq {
+            let blocks = Texture { width: (self.width / 2).max(1), height: (self.height / 2).max(1), vq: false, ..*self };
+            let entry = byte(self.addr as usize + 2048 + blocks.index(x / 2, y / 2) as usize) as usize;
+            self.addr as usize + 4 * n * entry + n * twiddle(x & 1, y & 1) as usize
+        } else {
+            self.addr as usize + self.index(x, y) as usize * n
+        };
+        let t = (0..n).fold(0u32, |t, i| t | byte(at + i) << (8 * i));
         self.encoding.decode(t)
     }
 }
@@ -119,10 +142,45 @@ mod tests {
                 vram[vram64_to_32(0x1000 + 2 * i + j)] = *b;
             }
         }
-        let tex = Texture { addr: 0x1000, width: 2, height: 2, encoding: Encoding::Rgb565, twiddled: true };
+        let tex = Texture { addr: 0x1000, width: 2, height: 2, encoding: Encoding::Rgb565, twiddled: true, vq: false };
         assert_eq!(tex.sample(&vram, 0.25, 0.25), [1.0, 0.0, 0.0, 1.0], "(0,0)");
         assert_eq!(tex.sample(&vram, 0.25, 0.75), [0.0, 1.0, 0.0, 1.0], "(0,1): offset 1");
         assert_eq!(tex.sample(&vram, 0.75, 0.25), [0.0, 0.0, 1.0, 1.0], "(1,0): offset 2");
         assert_eq!(tex.sample(&vram, 1.25, -0.25), [0.0, 1.0, 0.0, 1.0], "u 1.25 wraps to 0, v -0.25 to 1: (0,1)");
+    }
+
+    #[test]
+    fn a_vq_texture_looks_up_its_codebook_per_2x2_block() {
+        // our own 4x4 VQ texture: entry 0 all red, entry 1 = red, green, blue, white in twiddled
+        // order; the four blocks' indices (twiddled: (0,0) (0,1) (1,0) (1,1)) are 0, 1, 1, 0
+        let mut vram = vec![0u8; 8 << 20];
+        let mut put = |at: usize, b: u8| vram[vram64_to_32(at)] = b;
+        let entries = [[0xF800u16; 4], [0xF800, 0x07E0, 0x001F, 0xFFFF]];
+        for (e, texels) in entries.iter().enumerate() {
+            for (k, t) in texels.iter().enumerate() {
+                for (j, b) in t.to_le_bytes().iter().enumerate() {
+                    put(0x2000 + 8 * e + 2 * k + j, *b);
+                }
+            }
+        }
+        for (i, idx) in [0u8, 1, 1, 0].iter().enumerate() {
+            put(0x2000 + 2048 + i, *idx);
+        }
+        let tex = Texture { addr: 0x2000, width: 4, height: 4, encoding: Encoding::Rgb565, twiddled: true, vq: true };
+        let at = |x: u32, y: u32| tex.sample(&vram, (x as f32 + 0.5) / 4.0, (y as f32 + 0.5) / 4.0);
+        assert_eq!(at(0, 0), [1.0, 0.0, 0.0, 1.0], "block (0,0): entry 0");
+        assert_eq!(at(0, 3), [0.0, 1.0, 0.0, 1.0], "block (0,1): entry 1, texel (0,1) = offset 1");
+        assert_eq!(at(3, 0), [0.0, 0.0, 1.0, 1.0], "block (1,0): entry 1, texel (1,0) = offset 2");
+        assert_eq!(at(2, 1), [0.0, 1.0, 0.0, 1.0], "block (1,0): texel (0,1) = offset 1");
+        assert_eq!(at(3, 1), [1.0, 1.0, 1.0, 1.0], "block (1,0): texel (1,1) = offset 3");
+        assert_eq!(at(3, 3), [1.0, 0.0, 0.0, 1.0], "block (1,1): entry 0");
+    }
+
+    #[test]
+    fn the_mip_offset_is_the_observed_spacing() {
+        // SA2 (observed): mipmapped 64x64 textures spaced at 10944 bytes, 128x128 at 43712; the
+        // full-size level is the last
+        assert_eq!(mip_offset(64) + 64 * 64 * 2, 10944);
+        assert_eq!(mip_offset(128) + 128 * 128 * 2, 43712);
     }
 }

@@ -140,8 +140,9 @@ impl Target {
 /// vertex colour), textured polygons (global word 0 bit 3): texture word 3 bits 20-0 x 8 = the address, TSP word 2
 /// bits 2-0 and 5-3 = width and height as 8 << n (both observed; SA2's 64x512 decodes with them),
 /// twiddled (confirmed), in `PROVISIONAL_ENCODING`; the texel modulates the vertex colour
-/// (**hypothesis**). A polygon with texture word bit 30 set is drawn in its vertex colour (its
-/// layout, possibly VQ, is not settled).
+/// (**hypothesis**). Bit 30 = VQ and bit 31 = mipmapped (settled; texture.rs), the full-size
+/// level only; a mipmapped texture that is VQ or not square (neither observed yet) is drawn in its
+/// vertex colour.
 pub fn scene_from_job(job: &orange_core::pvr::RenderJob) -> (Scene, Target) {
     let mut scene =
         Scene { width: job.width as usize, height: job.height as usize, background: [0.0, 0.0, 0.0, 1.0], ..Default::default() };
@@ -151,12 +152,15 @@ pub fn scene_from_job(job: &orange_core::pvr::RenderJob) -> (Scene, Target) {
             2 => &mut scene.translucent,
             _ => continue,
         };
-        let tex = (texturing() && poly.textured && poly.words[3] & 1 << 30 == 0).then(|| texture::Texture {
-            addr: (poly.words[3] & 0x1F_FFFF) << 3,
-            width: 8 << (poly.words[2] & 7),
-            height: 8 << (poly.words[2] >> 3 & 7),
+        let (w3, width, height) = (poly.words[3], 8 << (poly.words[2] & 7), 8 << (poly.words[2] >> 3 & 7));
+        let (vq, mip) = (w3 & 1 << 30 != 0, w3 & 1 << 31 != 0);
+        let tex = (texturing() && poly.textured && !(mip && (vq || width != height))).then(|| texture::Texture {
+            addr: ((w3 & 0x1F_FFFF) << 3) + if mip { texture::mip_offset(width) } else { 0 },
+            width,
+            height,
             encoding: PROVISIONAL_ENCODING,
             twiddled: true,
+            vq,
         });
         for strip in &poly.strips {
             for w in strip.windows(3) {
@@ -354,7 +358,7 @@ mod tests {
                 }
             }
         }
-        let tex = texture::Texture { addr: 0x8_0000, width: 8, height: 8, encoding: PROVISIONAL_ENCODING, twiddled: true };
+        let tex = texture::Texture { addr: 0x8_0000, width: 8, height: 8, encoding: PROVISIONAL_ENCODING, twiddled: true, vq: false };
         let grey = [0.5, 0.5, 0.5, 1.0];
         let p = |x: f32, y: f32, u: f32, w: f32| Vertex { x, y, z: 1.0, color: grey, uv: [u, w] };
         let mut s = scene(64, 64);

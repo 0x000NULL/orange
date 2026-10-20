@@ -32,6 +32,7 @@ fn main() -> ExitCode {
     let mut timeline: Option<u32> = None;
     let mut census_from = 0u32;
     let mut tex_rough: Vec<(u32, u32, u32, bool)> = Vec::new();
+    let mut tex_b26: Vec<(u32, u32, u32, PathBuf)> = Vec::new();
     let mut shot: Option<PathBuf> = None;
     let mut shot_every: Option<u32> = None;
     let mut ta_dump: Option<PathBuf> = None;
@@ -141,6 +142,17 @@ fn main() -> ExitCode {
             }) {
                 Some(t) => tex_rough.push(t),
                 None => return usage("--tex-roughness needs ADDR:WxH[:vq] (hex address in texture memory)"),
+            },
+            // ADDR:WxH:OUT.png -> the bit-26 candidate layouts B1-B5, fixed before looking
+            // (2026-10-20; commercial images: never committed)
+            "--tex-b26" => match args.next().and_then(|v| {
+                let mut p = v.splitn(3, ':');
+                let addr = u32::from_str_radix(p.next()?, 16).ok()?;
+                let (w, h) = p.next()?.split_once('x')?;
+                Some((addr, w.parse().ok()?, h.parse().ok()?, PathBuf::from(p.next()?)))
+            }) {
+                Some(t) => tex_b26.push(t),
+                None => return usage("--tex-b26 needs ADDR:WxH:OUT.png (hex address in texture memory)"),
             },
             "--census-from" => match args.next().and_then(|v| v.parse::<u32>().ok()) {
                 Some(n) => census_from = n,
@@ -409,6 +421,13 @@ fn main() -> ExitCode {
             eprintln!("tex-stats {addr:06X} {w}x{h} {l}");
         }
     }
+    for (addr, w, h, path) in &tex_b26 {
+        let f = tex_b26_sheet(&dc.bus.vram, *addr, *w, *h);
+        if let Err(e) = save_png(path, &f) {
+            eprintln!("orange-test: {}: {e}", path.display());
+            return ExitCode::from(2);
+        }
+    }
     for (addr, w, h, path) in &tex_candidates {
         let f = tex_candidate_sheet(&dc.bus.vram, *addr, *w, *h);
         if let Err(e) = save_png(path, &f) {
@@ -599,8 +618,9 @@ fn tex_candidate_sheet(vram: &[u8], addr: u32, w: u32, h: u32) -> orange_core::p
     let mut rgba = vec![0u8; fw * fh * 4];
     let a = addr as usize;
     for (c, (_, cand, twiddled)) in CANDIDATES.iter().enumerate() {
-        let t = Texture { addr, width: w, height: h, encoding: Encoding::Rgb565, twiddled: *twiddled };
-        let blocks = Texture { addr, width: (w / 2).max(1), height: (h / 2).max(1), encoding: Encoding::Rgb565, twiddled: *twiddled };
+        let t = Texture { addr, width: w, height: h, encoding: Encoding::Rgb565, twiddled: *twiddled, vq: false };
+        let blocks =
+            Texture { addr, width: (w / 2).max(1), height: (h / 2).max(1), encoding: Encoding::Rgb565, twiddled: *twiddled, vq: false };
         for y in 0..h {
             for x in 0..w {
                 let px: [u8; 4] = match cand {
@@ -639,8 +659,8 @@ fn texels16(vram: &[u8], addr: u32, w: u32, h: u32, vq: bool) -> Vec<u32> {
     let byte = |at: usize| vram[orange_core::pvr::vram64_to_32(at & (len - 1))] as u32;
     let half = |at: usize| byte(at) | byte(at + 1) << 8;
     let a = addr as usize;
-    let t = Texture { addr, width: w, height: h, encoding: Encoding::Rgb565, twiddled: true };
-    let blocks = Texture { addr, width: (w / 2).max(1), height: (h / 2).max(1), encoding: Encoding::Rgb565, twiddled: true };
+    let t = Texture { addr, width: w, height: h, encoding: Encoding::Rgb565, twiddled: true, vq: false };
+    let blocks = Texture { addr, width: (w / 2).max(1), height: (h / 2).max(1), encoding: Encoding::Rgb565, twiddled: true, vq: false };
     let mut out = Vec::with_capacity((w * h) as usize);
     for y in 0..h {
         for x in 0..w {
@@ -703,7 +723,7 @@ fn vq_nibble_stats(vram: &[u8], addr: u32, w: u32, h: u32) -> Vec<String> {
     let byte = |at: usize| vram[orange_core::pvr::vram64_to_32(at & (len - 1))] as u32;
     let half = |at: usize| byte(at) | byte(at + 1) << 8;
     let a = addr as usize;
-    let blocks = Texture { addr, width: (w / 2).max(1), height: (h / 2).max(1), encoding: Encoding::Rgb565, twiddled: true };
+    let blocks = Texture { addr, width: (w / 2).max(1), height: (h / 2).max(1), encoding: Encoding::Rgb565, twiddled: true, vq: false };
     let (wu, hu) = (w as usize, h as usize);
     let mut texel = vec![0u32; wu * hu];
     let mut used = [false; 256];
@@ -782,6 +802,65 @@ fn vq_nibble_stats(vram: &[u8], addr: u32, w: u32, h: u32) -> Vec<String> {
     ]
 }
 
+/// The bit-26 candidates (stated before looking, 2026-10-20): B1 twiddled as a column
+/// of squares, B2 twiddled with u and v swapped ("it is also possible to start with the U",
+/// EP0725366), B3 scan order, each in 1555, 565 and 4444; B4 4-bit and B5 8-bit indices (low nibble
+/// first), twiddled and scan, shown as grey (no palette guessed). A colour row and an alpha row.
+fn tex_b26_sheet(vram: &[u8], addr: u32, w: u32, h: u32) -> orange_core::pvr::Frame {
+    use orange_sw::texture::{Encoding, twiddle};
+    let len = vram.len();
+    let byte = |at: usize| vram[orange_core::pvr::vram64_to_32(at & (len - 1))] as u32;
+    let half = |at: usize| byte(at) | byte(at + 1) << 8;
+    let side = w.min(h);
+    // texel index of (x, y) under a layout: 0 twiddled, 1 twiddled transposed, 2 scan
+    let index = |layout: u32, x: u32, y: u32| -> u32 {
+        if layout == 2 {
+            return y * w + x;
+        }
+        let (blk, bu, bv) = if w >= h { (x / side, x % side, y) } else { (y / side, x, y % side) };
+        blk * side * side + if layout == 0 { twiddle(bu, bv) } else { twiddle(bv, bu) }
+    };
+    enum C {
+        Plain(u32, Encoding),
+        Idx(u32, u32),
+    }
+    let mut cols = Vec::new();
+    for layout in 0..3 {
+        for e in [Encoding::Argb1555, Encoding::Rgb565, Encoding::Argb4444] {
+            cols.push(C::Plain(layout, e));
+        }
+    }
+    for bits in [4, 8] {
+        for layout in [0, 2] {
+            cols.push(C::Idx(layout, bits));
+        }
+    }
+    let (fw, fh) = (w as usize * cols.len(), 2 * h as usize);
+    let mut rgba = vec![0u8; fw * fh * 4];
+    let a = addr as usize;
+    for (c, col) in cols.iter().enumerate() {
+        for y in 0..h {
+            for x in 0..w {
+                let px: [u8; 4] = match col {
+                    C::Plain(layout, e) => e.decode(half(a + 2 * index(*layout, x, y) as usize)).map(|v| (v * 255.0).round() as u8),
+                    C::Idx(layout, bits) => {
+                        let i = index(*layout, x, y) as usize;
+                        let g = if *bits == 8 { byte(a + i) } else { (byte(a + i / 2) >> (4 * (i & 1)) & 15) * 17 } as u8;
+                        [g, g, g, 255]
+                    }
+                };
+                let o = ((y as usize) * fw + c * w as usize + x as usize) * 4;
+                rgba[o..o + 3].copy_from_slice(&px[..3]);
+                rgba[o + 3] = 255;
+                let o = ((y as usize + h as usize) * fw + c * w as usize + x as usize) * 4;
+                rgba[o..o + 3].fill(px[3]);
+                rgba[o + 3] = 255;
+            }
+        }
+    }
+    orange_core::pvr::Frame { width: fw, height: fh, rgba }
+}
+
 fn save_png(path: &std::path::Path, f: &orange_core::pvr::Frame) -> Result<(), Box<dyn std::error::Error>> {
     let mut enc = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path)?), f.width as u32, f.height as u32);
     enc.set_color(png::ColorType::Rgba);
@@ -839,8 +918,14 @@ mod tests {
 
     /// Writes a twiddled 128x128 texture at `addr` (64-bit area) in video RAM.
     fn upload(vram: &mut [u8], addr: u32, texels: &[u32]) {
-        let t =
-            orange_sw::texture::Texture { addr, width: 128, height: 128, encoding: orange_sw::texture::Encoding::Rgb565, twiddled: true };
+        let t = orange_sw::texture::Texture {
+            addr,
+            width: 128,
+            height: 128,
+            encoding: orange_sw::texture::Encoding::Rgb565,
+            twiddled: true,
+            vq: false,
+        };
         for y in 0..128u32 {
             for x in 0..128u32 {
                 let at = (addr + 2 * t.index(x, y)) as usize;
