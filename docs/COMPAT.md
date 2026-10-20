@@ -14,13 +14,17 @@ SA1 (2026-10-18; SA1 not in RomM).
 
 ## Titles
 
-| Title | Images | Result |
-|---|---|---|
-| Sonic Adventure 2 (USA) | `.chd` (RomM 30015) | licence screen renders; at 900 fields reads its filesystem through GD 17 (and sends GD 19) |
-| Marvel vs. Capcom 2 (USA) | `.chd` (RomM 29934) | licence screen renders; reads its filesystem, then an address error at 8C19247Ch |
-| Crazy Taxi (USA) | `.chd` (RomM 29854) | licence screen renders; at 900 fields its main loop runs with a level-6 interrupt each field |
-| Sega Rally 2 (USA) | `.chd` (RomM 30002) | licence screen renders; boot file 0WINCEOS.BIN; an illegal instruction at AC010002h right after the entry |
-| Resident Evil - Code: Veronica (USA) | 2 x `.chd` + `.m3u` (RomM 29988) | (through the `.m3u`) licence screen renders; at 900 fields runs and makes its first TA write |
-| Soulcalibur (USA) | `.chd` (RomM 30018) | licence screen renders; at 900 fields its main loop runs with a level-6 interrupt each field; no TA data yet |
-| *spare* Power Stone 2 (USA) | `.chd` (RomM 29972) | not run yet |
-| *spare* Shenmue (USA) disc 1 | `.chd` (RomM 30007) | not run yet |
+At 900 fields (the nightly's probes, `scripts/title-probes.txt`, measured 2026-10-19 at c399a0b;
+renders = STARTRENDER writes, ch2 = channel-2 DMA starts (005F6808h writes), GD = GD 17 reads).
+Every title's licence screen renders.
+
+| Title | Images | Result | renders / ch2 / GD |
+|---|---|---|---|
+| Sonic Adventure 2 (USA) | `.chd` (RomM 30015) | reads its filesystem through GD 17 (and sends GD 19); no TA traffic yet | 0 / 1 / 8 |
+| Marvel vs. Capcom 2 (USA) | `.chd` (RomM 29934) | reads its filesystem, then fails its flash check (-8, PROGRESS) and loops on an address error at 8C19247Ch | 0 / 1 / 26 |
+| Crazy Taxi (USA) | `.chd` (RomM 29854) | main loop with a level-6 interrupt each field; textured geometry (128x128, texture code 10) | 7 / 770 / 113 |
+| Sega Rally 2 (USA) | `.chd` (RomM 30002) | boot file 0WINCEOS.BIN; an illegal instruction at AC010002h right after the entry | 0 / 0 / 0 |
+| Resident Evil - Code: Veronica (USA) | 2 x `.chd` + `.m3u` (RomM 29988) | (through the `.m3u`) gets past its sound-driver and DMA waits and renders geometry: a centred block of white quads (its textured list-2 quads, 512x512 texture code 5, drawn without textures yet) | 397 / 1626 / 25 |
+| Soulcalibur (USA) | `.chd` (RomM 30018) | main loop runs; each per-list entry ends only through its own 11-V-blank watchdog (PROGRESS), so it crawls; one render | 1 / 337 / 28 |
+| *spare* Power Stone 2 (USA) | `.chd` (RomM 29972) | reads its filesystem; no TA traffic yet | 0 / 1 / 12 |
+| *spare* Shenmue (USA) disc 1 | `.chd` (RomM 30007) | textured globals (512x512 code 8, 128x128 code 10) whose textures nothing writes yet; one render | 1 / 111 / 193 |
