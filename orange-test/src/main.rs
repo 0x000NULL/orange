@@ -34,6 +34,7 @@ fn main() -> ExitCode {
     let mut census_from = 0u32;
     let mut tex_rough: Vec<(u32, u32, u32, bool)> = Vec::new();
     let mut tex_b26: Vec<(u32, u32, u32, PathBuf)> = Vec::new();
+    let mut tex_clut = false;
     let mut shot: Option<PathBuf> = None;
     let mut shot_every: Option<u32> = None;
     let mut ta_dump: Option<PathBuf> = None;
@@ -173,6 +174,9 @@ fn main() -> ExitCode {
                 Some(t) => tex_b26.push(t),
                 None => return usage("--tex-b26 needs ADDR:WxH:OUT.png (hex address in texture memory)"),
             },
+            // the locked 8-candidate CLUT test over every code-5/6 texture drawn (fixed
+            // 2026-10-20)
+            "--tex-clut" => tex_clut = true,
             "--census-from" => match args.next().and_then(|v| v.parse::<u32>().ok()) {
                 Some(n) => census_from = n,
                 None => return usage("--census-from needs a field number"),
@@ -372,6 +376,9 @@ fn main() -> ExitCode {
         }
         let census = census.borrow();
         eprintln!("{census}");
+        for (&(code, bank, addr), n) in &census.banks {
+            eprintln!("tex bank code {code} bits26-21 {bank:02X} addr {addr:06X} polys {n}");
+        }
         let mut types: Vec<(&u32, &u64)> = census.types.iter().collect();
         types.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
         for (w0, n) in types.iter().take(16) {
@@ -448,6 +455,24 @@ fn main() -> ExitCode {
     for &(addr, w, h, vq) in &tex_rough {
         let r = tex_roughness(&dc.bus.vram, addr, w, h, vq);
         eprintln!("tex-roughness {addr:06X} {w}x{h}{} {r}", if vq { " vq" } else { "" });
+    }
+    if tex_clut {
+        // every code-5/6 texture, once per word-3 bits 31-21 it was drawn with, with the palette
+        // of the last render that used it (VRAM as it stands at the end). Excluded, with counts:
+        // VQ (bit 30) and mipmapped (bit 31), whose index layout is another question.
+        let census = census.borrow();
+        let (mut vq, mut mip) = (0, 0);
+        for (&(addr, w, h, hi), (fmt, pal)) in &census.clut {
+            if hi >> 9 & 1 != 0 {
+                vq += 1;
+            } else if hi >> 10 != 0 {
+                mip += 1;
+            } else {
+                let r = clut_roughness(&dc.bus.vram, addr, w, h, hi << 21, *fmt, pal);
+                eprintln!("tex-clut code {} {addr:06X} {w}x{h} bits31-21 {hi:03X} palette format {fmt} {r}", hi >> 6 & 7);
+            }
+        }
+        eprintln!("tex-clut excluded: vq {vq} mipmapped {mip}");
     }
     for &(addr, w, h) in &tex_stats {
         for l in vq_nibble_stats(&dc.bus.vram, addr, w, h) {
@@ -600,6 +625,12 @@ struct TexCensus {
     jobs: u64,
     /// Polygons per global word 0 (the polygon type), textured or not.
     types: std::collections::BTreeMap<u32, u64>,
+    /// Codes 5 and 6: polygons per (code, word-3 bits 26-21, texture address) (the CLUT bank
+    /// question; counts only).
+    banks: std::collections::BTreeMap<(u32, u32, u32), u64>,
+    /// Codes 5 and 6: per (address, width, height, word-3 bits 31-21), the palette and its format
+    /// at the last render that used it (the CLUT test reads the palette the texture was drawn with).
+    clut: std::collections::BTreeMap<(u32, u32, u32, u32), Palette>,
     untextured: u64,
     code: [u64; 8],
     bit30: u64,
@@ -625,6 +656,11 @@ impl TexCensus {
             self.bit26 += (w >> 26 & 1) as u64;
             let key = ((w & 0x1F_FFFF) << 3, 8 << (p.words[2] & 7), 8 << (p.words[2] >> 3 & 7), w >> 26);
             *self.seen.entry(key).or_default() += 1;
+            if matches!(w >> 27 & 7, 5 | 6) {
+                *self.banks.entry((w >> 27 & 7, w >> 21 & 0x3F, (w & 0x1F_FFFF) << 3)).or_default() += 1;
+                let k = ((w & 0x1F_FFFF) << 3, 8 << (p.words[2] & 7), 8 << (p.words[2] >> 3 & 7), w >> 21);
+                self.clut.insert(k, (job.palette_format, job.palette.clone()));
+            }
             self.first
                 .entry(key)
                 .or_insert_with(|| p.strips.first().map_or(Vec::new(), |s| s.iter().take(4).map(|v| [v.x, v.y, v.u, v.v]).collect()));
@@ -740,6 +776,79 @@ fn tex_roughness(vram: &[u8], addr: u32, w: u32, h: u32, vq: bool) -> String {
     let all = r.iter().map(|(n, v)| format!("{n} {v:.4}")).collect::<Vec<_>>().join(" ");
     r.sort_by(|a, b| a.1.total_cmp(&b.1));
     // a flat texture gives 0 for every encoding: nothing to compare
+    let verdict = if r[1].1 > 0.0 && r[0].1 * 1.5 <= r[1].1 { format!("decisive: {}", r[0].0) } else { "inconclusive".to_string() };
+    format!("{all}: {verdict}")
+}
+
+/// A palette entry in 8108h's format (pvr.html: 0 ARGB1555, 1 RGB565, 2 ARGB4444, 3 ARGB8888),
+/// as RGBA 0..1.
+fn palette_colour(fmt: u32, e: u32) -> [f32; 4] {
+    use orange_sw::texture::Encoding::*;
+    [Argb1555, Rgb565, Argb4444, Argb8888][(fmt & 3) as usize].decode(e)
+}
+
+/// A palette snapshot: the format (8108h) and the 1024 entries.
+type Palette = (u32, Vec<u32>);
+
+/// A CLUT candidate: its name, index bits, and the first palette entry from word 3.
+type ClutCandidate = (&'static str, u32, fn(u32) -> u32);
+
+/// The locked CLUT candidate list (2026-10-20; grew once, before any image or
+/// decode, from the bank count: CLEAN-ROOM).
+const CLUT_CANDIDATES: [ClutCandidate; 5] = [
+    ("C4-i", 4, |_| 0),
+    ("C4-ii", 4, |w3| (w3 >> 21 & 0x3F) * 16 % 1024),
+    ("C8-i", 8, |_| 0),
+    ("C8-ii", 8, |w3| (w3 >> 21 & 0x3F) * 256 % 1024),
+    ("C8-iii", 8, |w3| (w3 >> 25 & 3) * 256),
+];
+
+/// The pre-registered smoothness R over the locked 8: the three 16-bit encodings (controls) and the
+/// five CLUT candidates (twiddled indices, 4-bit low nibble first, looked up in `palette` from the
+/// entry `bank`). Decisive when the lowest is at most 1/1.5 of the next.
+fn clut_roughness(vram: &[u8], addr: u32, w: u32, h: u32, w3: u32, fmt: u32, palette: &[u32]) -> String {
+    use orange_sw::texture::{Encoding, Texture};
+    let len = vram.len();
+    let byte = |at: usize| vram[orange_core::pvr::vram64_to_32(at & (len - 1))] as u32;
+    let t = Texture { addr, width: w, height: h, encoding: Encoding::Rgb565, twiddled: true, vq: false };
+    let (wu, hu) = (w as usize, h as usize);
+    let rough = |c: &[[f32; 4]]| {
+        let d = |i: usize, j: usize| (0..3).map(|k| (c[i][k] - c[j][k]).abs() as f64).sum::<f64>();
+        let (mut sum, mut n) = (0.0, 0u64);
+        for y in 0..hu {
+            for x in 0..wu {
+                let i = y * wu + x;
+                if x + 1 < wu {
+                    sum += d(i, i + 1);
+                    n += 1;
+                }
+                if y + 1 < hu {
+                    sum += d(i, i + wu);
+                    n += 1;
+                }
+            }
+        }
+        if n == 0 { 0.0 } else { sum / n as f64 }
+    };
+    let mut r: Vec<(String, f64)> = Vec::new();
+    let raw = texels16(vram, addr, w, h, false);
+    for (name, e) in [("1555", Encoding::Argb1555), ("565", Encoding::Rgb565), ("4444", Encoding::Argb4444)] {
+        r.push((name.to_string(), rough(&raw.iter().map(|&v| e.decode(v)).collect::<Vec<_>>())));
+    }
+    for (name, bits, bank) in CLUT_CANDIDATES {
+        let base = bank(w3) as usize;
+        let mut c = Vec::with_capacity(wu * hu);
+        for y in 0..h {
+            for x in 0..w {
+                let i = t.index(x, y) as usize;
+                let idx = if bits == 8 { byte(addr as usize + i) } else { byte(addr as usize + i / 2) >> (4 * (i & 1)) & 15 } as usize;
+                c.push(palette_colour(fmt, palette[(base + idx) % 1024]));
+            }
+        }
+        r.push((name.to_string(), rough(&c)));
+    }
+    let all = r.iter().map(|(n, v)| format!("{n} {v:.4}")).collect::<Vec<_>>().join(" ");
+    r.sort_by(|a, b| a.1.total_cmp(&b.1));
     let verdict = if r[1].1 > 0.0 && r[0].1 * 1.5 <= r[1].1 { format!("decisive: {}", r[0].0) } else { "inconclusive".to_string() };
     format!("{all}: {verdict}")
 }
@@ -967,6 +1076,76 @@ mod tests {
                 let v = texels[(y * 128 + x) as usize];
                 vram[orange_core::pvr::vram64_to_32(at)] = v as u8;
                 vram[orange_core::pvr::vram64_to_32(at + 1)] = (v >> 8) as u8;
+            }
+        }
+    }
+
+    #[test]
+    fn the_clut_control_picks_the_true_width_and_bank() {
+        // the control (2026-10-20): our own indexed textures (indices from a smooth
+        // field, twiddled) in our own palettes, every other palette entry a scattered colour; it
+        // must pick the true width and bank decisively, and tell (ii) from (iii) apart
+        fn scatter(k: usize) -> u32 {
+            (k as u32).wrapping_mul(2_654_435_761) | 0xFF00_0000
+        }
+        let ramp = |k: usize, n: usize| {
+            let f = k as f32 / (n - 1) as f32;
+            let q = |v: f32| (v * 255.0).round() as u32;
+            0xFF00_0000 | q(f) << 16 | q(1.0 - f) << 8 | q(0.5 + 0.4 * (f * 6.0).sin())
+        };
+        // (index bits, word 3, the bank the true candidate reads, its name); the (i) cases set bank
+        // bits, so (i) must win against candidates that read elsewhere
+        let cases = [
+            (4, 5u32 << 21, 80, "C4-ii"),
+            (4, 5 << 21, 0, "C4-i"),
+            // bits 26-21 = 21h: (ii) bank 1, (iii) bank 2
+            (8, 0x21 << 21, 0, "C8-i"),
+            // bits 26-21 = 01h: (ii) bank 1, (iii) bank 0
+            (8, 1 << 21, 256, "C8-ii"),
+            // bits 26-21 = 20h: (iii) bank 2, (ii) bank 0
+            (8, 0x20 << 21, 512, "C8-iii"),
+        ];
+        for (bits, w3, bank, want) in cases {
+            let n = 1usize << bits;
+            let mut palette: Vec<u32> = (0..1024).map(scatter).collect();
+            for k in 0..n {
+                palette[bank + k] = ramp(k, n);
+            }
+            // VRAM beyond the texture holds other data, not zeros (a zero tail would flatter the
+            // 16-bit controls, which read four times a 4-bit texture's bytes)
+            let mut vram: Vec<u8> = (0..8usize << 20).map(|k| (k as u32).wrapping_mul(2_246_822_519).rotate_left(13) as u8).collect();
+            let t = orange_sw::texture::Texture {
+                addr: 0x10_0000,
+                width: 128,
+                height: 128,
+                encoding: orange_sw::texture::Encoding::Rgb565,
+                twiddled: true,
+                vq: false,
+            };
+            for y in 0..128u32 {
+                for x in 0..128u32 {
+                    let f = 0.5 + 0.45 * ((x as f32 / 20.0).sin() * (y as f32 / 27.0).cos());
+                    let idx = ((f * (n - 1) as f32).round() as u32).min(n as u32 - 1);
+                    let i = t.index(x, y) as usize;
+                    if bits == 8 {
+                        vram[orange_core::pvr::vram64_to_32(0x10_0000 + i)] = idx as u8;
+                    } else {
+                        let at = orange_core::pvr::vram64_to_32(0x10_0000 + i / 2);
+                        let s = 4 * (i & 1);
+                        vram[at] = vram[at] & !(15 << s) | (idx as u8) << s;
+                    }
+                }
+            }
+            for fmt in [1, 3] {
+                let pal: Vec<u32> = if fmt == 3 {
+                    palette.clone()
+                } else {
+                    // the same colours as RGB565 entries
+                    palette.iter().map(|&c| (c >> 19 & 31) << 11 | (c >> 10 & 63) << 5 | (c >> 3 & 31)).collect()
+                };
+                let r = clut_roughness(&vram, 0x10_0000, 128, 128, w3, fmt, &pal);
+                println!("clut control {want} format {fmt}: {r}");
+                assert!(r.ends_with(&format!("decisive: {want}")), "{want} format {fmt}: {r}");
             }
         }
     }

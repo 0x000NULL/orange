@@ -82,7 +82,15 @@ pub struct RenderJob {
     pub fb_w_sof1: u32,
     pub width: u32,
     pub height: u32,
+    /// The palette RAM (005F9000h, 1024 entries) and its entry format (8108h, pvr.html: "the
+    /// palettes used by CLUT mode textures") as they stood at STARTRENDER.
+    pub palette: Vec<u32>,
+    pub palette_format: u32,
 }
+
+/// The palette RAM's first entry and the palette format register (pvr.html).
+pub const PALETTE_RAM: u32 = 0x005F_9000;
+pub const PAL_RAM_CTRL: u32 = 0x005F_8108;
 
 impl Pvr {
     /// A render's input at STARTRENDER.
@@ -95,6 +103,8 @@ impl Pvr {
             fb_w_sof1: self.reg(FB_W_SOF1),
             width: clip(FB_X_CLIP),
             height: clip(FB_Y_CLIP),
+            palette: (0..1024).map(|i| self.reg(PALETTE_RAM + 4 * i)).collect(),
+            palette_format: self.reg(PAL_RAM_CTRL) & 3,
         }
     }
 }
