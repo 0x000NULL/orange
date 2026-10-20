@@ -28,6 +28,7 @@ fn main() -> ExitCode {
     let mut arm_watch: Option<(u32, u32)> = None;
     let mut arm_disasm: Option<(u32, u32)> = None;
     let mut tex_candidates: Vec<(u32, u32, u32, PathBuf)> = Vec::new();
+    let mut tex_stats: Vec<(u32, u32, u32)> = Vec::new();
     let mut shot: Option<PathBuf> = None;
     let mut shot_every: Option<u32> = None;
     let mut ta_dump: Option<PathBuf> = None;
@@ -109,6 +110,16 @@ fn main() -> ExitCode {
             }) {
                 Some(t) => tex_candidates.push(t),
                 None => return usage("--tex-candidates needs ADDR:WxH:OUT.png (hex address in texture memory)"),
+            },
+            // ADDR:WxH -> counts of the top nibble of a bit-30 (VQ) texture's texels (1555 vs.
+            // 4444, decided 2026-10-20; predictions recorded before the first run)
+            "--tex-stats" => match args.next().and_then(|v| {
+                let (addr, wh) = v.split_once(':')?;
+                let (w, h) = wh.split_once('x')?;
+                Some((u32::from_str_radix(addr, 16).ok()?, w.parse().ok()?, h.parse().ok()?))
+            }) {
+                Some(t) => tex_stats.push(t),
+                None => return usage("--tex-stats needs ADDR:WxH (hex address in texture memory)"),
             },
             "--arm-disasm" => match args.next().and_then(|v| parse_range(&v)) {
                 Some((lo, hi)) => arm_disasm = Some((lo & 0x1F_FFFC, hi & 0x1F_FFFF)),
@@ -289,6 +300,9 @@ fn main() -> ExitCode {
             let span = dc.bus.vram.get(addr as usize..(addr + w * h * 2) as usize).unwrap_or(&[]);
             let nz = span.iter().filter(|&&b| b != 0).count();
             eprintln!("tex {addr:06X} {w}x{h} bits31-26 {bits:02X} polys {n} nonzero {nz}/{}", span.len());
+            let verts: Vec<String> =
+                census.first[&(addr, w, h, bits)].iter().map(|[x, y, u, v]| format!("({x:.1},{y:.1} uv {u:.4},{v:.4})")).collect();
+            eprintln!("tex {addr:06X} first strip x,y uv: {}", verts.join(" "));
         }
         eprintln!("mailbox: {:?}", dc.mailbox());
         let ex: Vec<String> = dc.cpu.exc_log.iter().map(|(c, spc)| format!("{c:03X}@{spc:08X}")).collect();
@@ -320,6 +334,11 @@ fn main() -> ExitCode {
         top.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
         for (a, n) in top.iter().take(12) {
             eprintln!("aram read {a:08X} x{n}");
+        }
+    }
+    for &(addr, w, h) in &tex_stats {
+        for l in vq_nibble_stats(&dc.bus.vram, addr, w, h) {
+            eprintln!("tex-stats {addr:06X} {w}x{h} {l}");
         }
     }
     for (addr, w, h, path) in &tex_candidates {
@@ -463,6 +482,8 @@ struct TexCensus {
     bit26: u64,
     /// Each distinct texture: (address, width, height, word-3 bits 31-26) -> polygons using it.
     seen: std::collections::BTreeMap<(u32, u32, u32, u32), u64>,
+    /// Each texture's first polygon's first strip: (x, y, u, v) per vertex, up to four.
+    first: std::collections::BTreeMap<(u32, u32, u32, u32), Vec<[f32; 4]>>,
 }
 
 impl TexCensus {
@@ -478,6 +499,9 @@ impl TexCensus {
             self.bit26 += (w >> 26 & 1) as u64;
             let key = ((w & 0x1F_FFFF) << 3, 8 << (p.words[2] & 7), 8 << (p.words[2] >> 3 & 7), w >> 26);
             *self.seen.entry(key).or_default() += 1;
+            self.first
+                .entry(key)
+                .or_insert_with(|| p.strips.first().map_or(Vec::new(), |s| s.iter().take(4).map(|v| [v.x, v.y, v.u, v.v]).collect()));
         }
     }
 }
@@ -532,6 +556,98 @@ fn tex_candidate_sheet(vram: &[u8], addr: u32, w: u32, h: u32) -> orange_core::p
         }
     }
     orange_core::pvr::Frame { width: fw, height: fh, rgba }
+}
+
+/// Counts for 1555 vs. 4444 on a VQ texture (twiddled 2x2 blocks, 8-bit twiddled indices: settled
+/// for bit 30). N = bits 15-12 of each decoded texel. Pre-registered: 4444 (N is alpha, edges
+/// antialiased) predicts most intermediate N (not 0, not F) on ramps (a 4-neighbour with lower N
+/// and one with higher N); 1555 (bits 14-12 are red's top bits) predicts them in flat regions (all
+/// neighbours the same N). Supporting only, added before the first run: "plateau
+/// edge" (a lower neighbour and none higher, so every other neighbour equal), predicted high under
+/// 1555's thin strokes and low under 4444. Counts only; no picture.
+fn vq_nibble_stats(vram: &[u8], addr: u32, w: u32, h: u32) -> Vec<String> {
+    use orange_sw::texture::{Encoding, Texture, twiddle};
+    let len = vram.len();
+    let byte = |at: usize| vram[orange_core::pvr::vram64_to_32(at & (len - 1))] as u32;
+    let half = |at: usize| byte(at) | byte(at + 1) << 8;
+    let a = addr as usize;
+    let blocks = Texture { addr, width: (w / 2).max(1), height: (h / 2).max(1), encoding: Encoding::Rgb565, twiddled: true };
+    let (wu, hu) = (w as usize, h as usize);
+    let mut texel = vec![0u32; wu * hu];
+    let mut used = [false; 256];
+    for y in 0..h {
+        for x in 0..w {
+            let entry = byte(a + 2048 + blocks.index(x / 2, y / 2) as usize) as usize;
+            used[entry] = true;
+            texel[y as usize * wu + x as usize] = half(a + 8 * entry + 2 * twiddle(x & 1, y & 1) as usize);
+        }
+    }
+    let n = |i: usize| texel[i] >> 12;
+    let mut hist = [0u64; 16];
+    let mut joint = std::collections::BTreeMap::<(u32, u32), u64>::new();
+    let (mut inter, mut ramp, mut flat, mut plateau) = (0u64, 0u64, 0u64, 0u64);
+    for y in 0..hu {
+        for x in 0..wu {
+            let i = y * wu + x;
+            let v = n(i);
+            hist[v as usize] += 1;
+            *joint.entry((v, texel[i] >> 8 & 15)).or_default() += 1;
+            if v == 0 || v == 15 {
+                continue;
+            }
+            inter += 1;
+            let mut nb = Vec::with_capacity(4);
+            if x > 0 {
+                nb.push(n(i - 1));
+            }
+            if x + 1 < wu {
+                nb.push(n(i + 1));
+            }
+            if y > 0 {
+                nb.push(n(i - wu));
+            }
+            if y + 1 < hu {
+                nb.push(n(i + wu));
+            }
+            if nb.iter().any(|&m| m < v) && nb.iter().any(|&m| m > v) {
+                ramp += 1;
+            }
+            if nb.iter().all(|&m| m == v) {
+                flat += 1;
+            }
+            if nb.iter().any(|&m| m < v) && !nb.iter().any(|&m| m > v) {
+                plateau += 1;
+            }
+        }
+    }
+    let mut book = [0u64; 16];
+    for (e, _) in used.iter().enumerate().filter(|(_, u)| **u) {
+        for k in 0..4 {
+            book[(half(a + 8 * e + 2 * k) >> 12) as usize] += 1;
+        }
+    }
+    let fr = |k: u64| if inter == 0 { 0.0 } else { k as f64 / inter as f64 };
+    let verdict = if inter < 50 {
+        "inconclusive (fewer than 50 intermediate texels)"
+    } else if fr(ramp) >= 0.5 && fr(flat) < 0.25 {
+        "4444's prediction"
+    } else if fr(flat) >= 0.5 && fr(ramp) < 0.25 {
+        "1555's prediction"
+    } else {
+        "inconclusive (neither prediction)"
+    };
+    let joint: Vec<String> = joint.iter().map(|((v, r), c)| format!("{v:X}/{r:X}:{c}")).collect();
+    vec![
+        format!("N histogram (texels) {hist:?}"),
+        format!("N histogram (used codebook entries' texels, {} entries) {book:?}", used.iter().filter(|u| **u).count()),
+        format!(
+            "intermediate {inter} ramp {ramp} ({:.3}) flat {flat} ({:.3}): {verdict}; plateau edge {plateau} ({:.3}, supporting)",
+            fr(ramp),
+            fr(flat),
+            fr(plateau)
+        ),
+        format!("joint N/bits11-8 {}", joint.join(" ")),
+    ]
 }
 
 fn save_png(path: &std::path::Path, f: &orange_core::pvr::Frame) -> Result<(), Box<dyn std::error::Error>> {
