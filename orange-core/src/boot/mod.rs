@@ -61,6 +61,8 @@ pub struct Hle {
     pub gd_next_id: u32,
     /// Each GD-ROM request's status until CHECK_COMMAND reports it.
     pub gd_status: std::collections::HashMap<u32, i32>,
+    /// GD-ROM vector calls by (r6, r7), counted (diagnostics: which functions a title uses).
+    pub gd_calls: std::collections::BTreeMap<(i32, u32), u64>,
 }
 
 /// Loads IP.BIN and the boot file from the disc and sets the machine up to run IP.BIN's entry.
@@ -115,6 +117,9 @@ pub fn install(dc: &mut Dreamcast) {
 pub fn syscall(dc: &mut Dreamcast, pc: u32) {
     dc.hle.calls += 1;
     let r = dc.cpu.r;
+    if pc == STUB_GDROM {
+        *dc.hle.gd_calls.entry((r[6] as i32, r[7])).or_default() += 1;
+    }
     let ret: Option<u32> = match pc {
         STUB_SYSINFO => match r[7] {
             0 => {

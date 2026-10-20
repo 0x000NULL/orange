@@ -197,6 +197,10 @@ fn main() -> ExitCode {
             "fields {} cycles {} pc {:08X} unimplemented {} (last {:?}) syscalls {} unmodelled {}",
             dc.field, dc.cpu.cycles, dc.cpu.pc, dc.cpu.unimplemented, dc.cpu.last_unimplemented, dc.hle.calls, dc.bus.unmodelled
         );
+        if !dc.hle.gd_calls.is_empty() {
+            let calls: Vec<String> = dc.hle.gd_calls.iter().map(|((s, f), n)| format!("({s},{f}) x{n}")).collect();
+            eprintln!("hle: GD vector calls (r6,r7): {}", calls.join(" "));
+        }
         for l in &dc.hle.log {
             eprintln!("hle: {l}");
         }
