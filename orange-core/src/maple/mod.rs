@@ -20,6 +20,8 @@
 
 use crate::sh4::Bus;
 
+pub mod vmu;
+
 pub const MDSTAR: u32 = 0x005F_6C04;
 pub const MDST: u32 = 0x005F_6C18;
 
@@ -70,12 +72,20 @@ pub struct Maple {
     pub pressed: u16,
     /// The four ports' controllers (port A plugged in by default, B-D not).
     pub pads: [Pad; 4],
+    /// Each controller's VMU (the apps' cards, slot = port): port A's in by default, formatted
+    /// blank. Host state: never in a save state. Not yet seen by titles (`vmu`).
+    pub vmus: [vmu::Vmu; 4],
 }
 
 impl Default for Maple {
     fn default() -> Self {
         let none = Pad { connected: false, ..Pad::REST };
-        Maple { log: Vec::new(), pressed: 0, pads: [Pad::REST, none, none, none] }
+        Maple {
+            log: Vec::new(),
+            pressed: 0,
+            pads: [Pad::REST, none, none, none],
+            vmus: [vmu::Vmu::new(true), vmu::Vmu::new(false), vmu::Vmu::new(false), vmu::Vmu::new(false)],
+        }
     }
 }
 

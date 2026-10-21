@@ -617,6 +617,58 @@ pub unsafe extern "C" fn fb_orange_set_rtc(core: *mut FbCore, local_unix_secs: i
     machine::with(core, (), |c| c.rtc = Some(local_unix_secs))
 }
 
+/// v1.3 cards, slot = port (0-3): each controller's VMU, exactly 131072 bytes, whether or not it
+/// is in. Slot 0 is not `sram_*` (the flash is). 0 for another slot.
+///
+/// # Safety
+/// `core` is NULL or a live core.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_card_size(core: *const FbCore, slot: u32) -> usize {
+    machine::with(core.cast_mut(), 0, |c| c.card_size(slot))
+}
+
+/// Copies at most `cap` bytes of a card; returns the bytes copied and clears its dirty flag.
+///
+/// # Safety
+/// `core` is NULL or a live core; `out` is NULL or valid for `cap` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_card_read(core: *const FbCore, slot: u32, out: *mut u8, cap: usize) -> usize {
+    if out.is_null() {
+        return 0;
+    }
+    let out = unsafe { std::slice::from_raw_parts_mut(out, cap) };
+    machine::with(core.cast_mut(), 0, |c| c.card_read(slot, out))
+}
+
+/// Exactly 131072 bytes at any time; another length or slot is FB_ERR_SAVE, nothing changed.
+///
+/// # Safety
+/// `core` is NULL or a live core; `data` is NULL or valid for `len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_card_write(core: *mut FbCore, slot: u32, data: *const u8, len: usize) -> FbStatus {
+    if data.is_null() {
+        return FbStatus::ErrArg;
+    }
+    let data = unsafe { std::slice::from_raw_parts(data, len) };
+    machine::status(core, |c| c.card_write(slot, data))
+}
+
+/// # Safety
+/// `core` is NULL or a live core.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_card_dirty(core: *const FbCore, slot: u32) -> bool {
+    machine::with(core.cast_mut(), false, |c| c.card_dirty(slot))
+}
+
+/// Default: slot 0 in, 1-3 out.
+///
+/// # Safety
+/// `core` is NULL or a live core.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_card_insert(core: *mut FbCore, slot: u32, inserted: bool) {
+    machine::with(core, (), |c| c.card_insert(slot, inserted))
+}
+
 /// v1.3: FB_PAD_NONE unplugs; any other kind plugs in the standard controller.
 ///
 /// # Safety

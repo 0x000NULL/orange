@@ -206,6 +206,8 @@ impl Core {
                 // the flash is the console's: it survives a power-on
                 dc.bus.flash = std::mem::take(&mut self.dc.bus.flash);
                 dc.bus.flash_dirty = self.dc.bus.flash_dirty;
+                // and so are the cards
+                dc.bus.maple.vmus = self.dc.bus.maple.vmus.clone();
                 self.dc = dc;
                 self.started = false;
                 self.id = id;
@@ -269,6 +271,46 @@ impl Core {
 
     pub fn sram_dirty(&self) -> bool {
         self.dc.bus.flash_dirty
+    }
+
+    fn vmu(&mut self, slot: u32) -> Option<&mut maple::vmu::Vmu> {
+        self.dc.bus.maple.vmus.get_mut(slot as usize)
+    }
+
+    /// `card_*`, slot = port: each controller's VMU, 131072 bytes whether or not it is in.
+    pub fn card_size(&mut self, slot: u32) -> usize {
+        self.vmu(slot).map_or(0, |v| v.image.len())
+    }
+
+    pub fn card_read(&mut self, slot: u32, out: &mut [u8]) -> usize {
+        let Some(v) = self.vmu(slot) else { return 0 };
+        let n = out.len().min(v.image.len());
+        out[..n].copy_from_slice(&v.image[..n]);
+        v.dirty = false;
+        n
+    }
+
+    /// Exactly 131072 bytes at any time (v1.3: before the first frame the boot restore, after it
+    /// a swap); another length, or no such slot, is FB_ERR_SAVE and changes nothing.
+    pub fn card_write(&mut self, slot: u32, data: &[u8]) -> FbStatus {
+        match self.vmu(slot) {
+            Some(v) if data.len() == v.image.len() => {
+                v.image.copy_from_slice(data);
+                v.dirty = false;
+                FbStatus::Ok
+            }
+            _ => FbStatus::ErrSave,
+        }
+    }
+
+    pub fn card_dirty(&mut self, slot: u32) -> bool {
+        self.vmu(slot).is_some_and(|v| v.dirty)
+    }
+
+    pub fn card_insert(&mut self, slot: u32, inserted: bool) {
+        if let Some(v) = self.vmu(slot) {
+            v.inserted = inserted;
+        }
     }
 
     pub fn framebuffer(&self) -> *const u8 {

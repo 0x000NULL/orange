@@ -105,6 +105,11 @@ fn every_call_takes_a_null_core() {
         fb_orange_set_input(n, 0, 0xFFFF);
         fb_orange_set_pad(n, 0, 1);
         fb_orange_set_rtc(n, 0);
+        assert_eq!(fb_orange_card_size(n, 0), 0);
+        assert_eq!(fb_orange_card_read(n, 0, [0u8; 4].as_mut_ptr(), 4), 0);
+        assert_eq!(fb_orange_card_write(n, 0, [0u8; 4].as_ptr(), 4), FbStatus::ErrArg);
+        assert!(!fb_orange_card_dirty(n, 0));
+        fb_orange_card_insert(n, 0, true);
         fb_orange_set_axes(n, 0, [0i16; 6].as_ptr(), 6);
         assert!(!fb_orange_pad_analog(n, 0));
         assert_eq!(fb_orange_sram_size(n), 0);
@@ -244,6 +249,41 @@ fn save(c: *mut FbCore) -> Vec<u8> {
     let v = unsafe { std::slice::from_raw_parts(p, l) }.to_vec();
     unsafe { fb_orange_buffer_free(p, l) };
     v
+}
+
+/// v1.3 cards, slot = port: a formatted blank card in each, sizes, refusals, kept across reset and
+/// state loads.
+#[test]
+fn cards_are_the_controllers_vmus() {
+    let d = Disc::new("hello", "gdi");
+    let (c, _) = d.create();
+    unsafe {
+        for slot in 0..4 {
+            assert_eq!(fb_orange_card_size(c, slot), 131_072);
+        }
+        assert_eq!(fb_orange_card_size(c, 4), 0);
+        let mut blank = vec![0u8; 131_072];
+        assert_eq!(fb_orange_card_read(c, 1, blank.as_mut_ptr(), blank.len()), 131_072);
+        assert!(blank[255 * 512..255 * 512 + 16].iter().all(|&b| b == 0x55), "formatted");
+        let mut mine = blank.clone();
+        mine[0] = 0xAB;
+        assert_eq!(fb_orange_card_write(c, 1, mine.as_ptr(), 131_071), FbStatus::ErrSave);
+        assert_eq!(fb_orange_card_write(c, 4, mine.as_ptr(), 131_072), FbStatus::ErrSave);
+        assert_eq!(fb_orange_card_write(c, 1, mine.as_ptr(), 131_072), FbStatus::Ok);
+        run(c, 2);
+        assert_eq!(fb_orange_card_write(c, 2, mine.as_ptr(), 131_072), FbStatus::Ok, "a swap after the first frame");
+        let s = save(c);
+        assert_eq!(fb_orange_reset(c), FbStatus::Ok);
+        assert_eq!(fb_orange_card_write(c, 1, blank.as_ptr(), 131_072), FbStatus::Ok);
+        assert_eq!(fb_orange_state_load(c, s.as_ptr(), s.len()), FbStatus::Ok);
+        let mut back = vec![0u8; 131_072];
+        fb_orange_card_read(c, 1, back.as_mut_ptr(), back.len());
+        assert_eq!(back, blank, "a state never rolls a card back");
+        fb_orange_card_read(c, 2, back.as_mut_ptr(), back.len());
+        assert_eq!(back, mine, "cards survive reset");
+        assert!(!fb_orange_card_dirty(c, 2));
+        fb_orange_destroy(c);
+    }
 }
 
 /// CORE-ABI v1.0 test 4, and the refusals.

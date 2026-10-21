@@ -29,8 +29,8 @@ it waits for, so the apps see the whole shape before anything freezes.
 touch, no lid), **none of v1.4** (a game is one disc's files), **none of v1.5** (no C buttons,
 paks or expansion), **none of v1.6** (no memory stick), **none of v1.7's calls** (only its axis
 numbering), of v1.3: `FbFile`, `create_disc`, `set_disc`, `disc_id`, `FB_DISPLAY_ASPECT_4_3`,
-input bits 12-13, `set_pad`, `set_axes`, `pad_analog` (not `rumble` and not `card_*` in this
-draft), and of v1.8: `FB_ERR_IO`.
+input bits 12-13, `set_pad`, `set_axes`, `pad_analog` and `card_*` (not `rumble` in this draft),
+and of v1.8: `FB_ERR_IO`.
 
 | Call | Orange |
 |---|---|
@@ -48,6 +48,7 @@ draft), and of v1.8: `FB_ERR_IO`.
 | `pad_analog` | true for a plugged-in controller |
 | `audio_read` | 48 kHz stereo, paced by emulated time (800.8 frames a field). **In this draft: silence** (the AICA's output is M5); the pace is real, so the apps' audio path and test 3 run unchanged when sound arrives |
 | `sram_*` | **the console's flash, one per console, not per game** (M4, 2026-10-21; Peach's internal.bup shape): **exactly 262144 bytes**, the whole synthesized flash (memory.html's 256 KB; the whole of it, so a later finding about its layout never changes the file's size). **Our synthesized layout only**: the apps keep and restore the bytes this core gave them, never a flash from anywhere else (no BIOS and no flash, ever). The apps store one Orange flash file and restore it before every first frame; `sram_write` takes exactly 262144 bytes before the first frame (another length `FB_ERR_ARG`; the right length after the first frame `FB_ERR_SAVE`; either changes nothing). It survives `reset`; a state never carries it, so a load never rolls it back. `sram_dirty` once the game writes or erases it (the FLASHROM calls), cleared by `sram_read`; the apps keep a `.bak` before each overwrite |
+| `card_*` | **slot = port** (0-3): that controller's **VMU**, exactly **131072 bytes** (Comstedt's flashmem.html: 256 blocks of 512), in flash order. **Slot 0 is not `sram_*`** (the flash is; Starfruit's precedent). Default: slot 0 in, formatted blank (flashmem.html's layout; the root block's fields provisional, CLEAN-ROOM), slots 1-3 out. `card_size`/`read`/`write`/`dirty` address the 131072 bytes whether or not the card is in, so the apps save and restore it without inserting it. `card_write` takes exactly 131072 bytes at any time (v1.3: before the first frame the boot restore, after it a swap); another length or slot is `FB_ERR_SAVE` and changes nothing. Cards survive `reset`; a state never carries them. **Titles do not see the cards yet**: the Maple memory function's replies have no allowed source (COMPAT, "Not in this draft") |
 | `state_*` | **Orange's own format** (M4, `orange-core/src/state.rs`, Mango's framework): the magic `ORNGCORE`, its version (1), the disc's identity (IP.BIN's product number and version, FNV-1a 64s of its device information and title: 32 bytes), then tagged sections (`SH4 `, `BUS `, `HLE `, `MISC`) of little-endian fields, independent of the host. About 27 MB (RAM 16 MiB, video RAM 8 MiB, sound RAM 2 MiB, the rest); **the apps compress it**. **No disc, no flash, no VMU, no host inputs**: a load keeps the live ones. Another version's, another disc's (a set's other disc included) or a damaged state is `FB_ERR_STATE` and changes nothing. `state_save` allocates; `buffer_free` frees it |
 | `reset` | a power-on with the same disc; host inputs stay |
 
@@ -119,9 +120,13 @@ No new types and no new status. `FbStatus`, `FbFile`, `FbDisplay`, `FbPadKind` a
   decided):
   - **States: in** (M4, 2026-10-21, on `m7-ffi`; part 1's `state_*` row). With the clock in,
     the apps call `set_rtc` after every `state_load`, as for Peach.
-  - **The VMU** (M4): `card_*` with slot = port, each controller's first VMU, its image size
-    from an allowed source at M4; the LCD and the clock are later still. No VMU minigames
-    (out of scope).
+  - **The VMU, partly in** (M4, 2026-10-21): the card image and `card_*` (part 1's row). **The
+    Maple memory function is not wired**: no allowed source gives the get-memory-information
+    reply, the device information's function data for the memory, LCD and clock functions, or
+    the write sequence beyond "phase" and 128-byte writes (maplebus.html and maplewire.html read;
+    no reply layout is guessed). Next, if approved: a pre-registered observation
+    of what a title sends to a card. The LCD and the VMU's clock are later still. No VMU
+    minigames (out of scope).
   - **The flash: in** (M4, 2026-10-21, on `m7-ffi`; part 1's `sram_*` row).
   - **Rumble** (M4): v1.3 `rumble` for the Puru Puru pack.
   - **The clock:** `set_rtc` is in the additions, accepted and stored; it reaches the machine
