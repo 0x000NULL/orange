@@ -4,14 +4,14 @@
 //! without it (CI has no discs). Release only. Counts and hashes only; no picture is kept.
 
 use orange_core::Dreamcast;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn disc(rel: &str) -> Option<PathBuf> {
     let p = PathBuf::from(std::env::var_os("ORANGE_ROMS")?).join(rel);
     p.exists().then_some(p)
 }
 
-fn boot(path: &PathBuf) -> Dreamcast {
+fn boot(path: &Path) -> Dreamcast {
     let mut dc = Dreamcast::open(path).unwrap();
     dc.render_hook = Some(Box::new(orange_sw::render_job));
     dc
