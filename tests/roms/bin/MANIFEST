@@ -10,6 +10,7 @@ a0176e94b7b4346a0333e54697141714b2193a0d  tests/roms/common/ort.c
 5ee4351d7047693a69a41d9312ce4a3d3b386529  tests/roms/common/ort.h
 ec0e19789803c4f8b67b634bcb9e488946a4fb58  tests/roms/cputest/cputest.c
 dc6f7b1e4ffe0b2b8c9077c8b949406d0f5bd216  tests/roms/cputest/vectors.S
+a9c3f78d62fbbe600964e79b08d8c9c459eca7ed  tests/roms/fbtest/fbtest.c
 071489cf2299019365a8b74f959a13cad5966265  tests/roms/hello/hello.c
 aa2f92ad9813f37f007dedb279fb8fe803027146  orange-test/src/mkdisc.rs
 90e1c7666ccab7e954f0450fee2e1101a40a3b74  scripts/build-test-roms.sh
@@ -27,6 +28,12 @@ a67559ac1708a98ecd5718628bd55ff8a25c0a75  tests/roms/bin/cputest/cputest.gdi
 301e94c8638871f6d8cd074b9ebf1b500a7a022c  tests/roms/bin/cputest/track01.bin
 f308f4331c9997bba6448e09a194bd1e567756ee  tests/roms/bin/cputest/track02.raw
 9f7a13e04fda3eb7217f9adeaad394e77b53874d  tests/roms/bin/cputest/track03.bin
+b274db50970d047f1477798e6d2f272a07e5dceb  tests/roms/bin/fbtest/fbtest.chd
+c2963489b1034477f17d194e6054a80ee3ee129a  tests/roms/bin/fbtest/fbtest.cue
+a67559ac1708a98ecd5718628bd55ff8a25c0a75  tests/roms/bin/fbtest/fbtest.gdi
+378cb0593263bec4f8926e2fae3a1ce5b5663e02  tests/roms/bin/fbtest/track01.bin
+f308f4331c9997bba6448e09a194bd1e567756ee  tests/roms/bin/fbtest/track02.raw
+1fca7e62133ff877d927e8e79d13699305c3ce8c  tests/roms/bin/fbtest/track03.bin
 033c9e8fec7b553567497e22a0a1b189b1c66e09  tests/roms/bin/hello/hello.chd
 c2963489b1034477f17d194e6054a80ee3ee129a  tests/roms/bin/hello/hello.cue
 a67559ac1708a98ecd5718628bd55ff8a25c0a75  tests/roms/bin/hello/hello.gdi
