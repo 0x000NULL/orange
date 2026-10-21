@@ -893,6 +893,27 @@ impl Sh4 {
 
 // Save states (crate::state): the machine's fields in a fixed order; diagnostics are not kept.
 crate::fields!(Sh4 {
-    r, rbank, sr, gbr, vbr, ssr, spc, sgr, dbr, mach, macl, pr, pc, fpscr, fpul, fr, xf, cycles, sleeping, ccn, next_pc, cur_pc,
+    r,
+    rbank,
+    sr,
+    gbr,
+    vbr,
+    ssr,
+    spc,
+    sgr,
+    dbr,
+    mach,
+    macl,
+    pr,
+    pc,
+    fpscr,
+    fpul,
+    fr,
+    xf,
+    cycles,
+    sleeping,
+    ccn,
+    next_pc,
+    cur_pc,
     slot_branch
 });

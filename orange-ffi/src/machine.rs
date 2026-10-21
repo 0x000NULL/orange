@@ -1,7 +1,7 @@
 //! The machine behind `FbCore` (docs/ffi-v1.9.md, parts 1 and 2; a draft, on the `m7-ffi` branch
 //! until the freeze): `create_disc` and the v1.0/v1.1 calls, the v1.3 disc and pad calls, and
-//! `game_id`/`title`, and states (M4: `orange_core::state`). The saves (flash, VMU) are M4's
-//! next: `sram_*` is empty.
+//! `game_id`/`title`, states (M4: `orange_core::state`) and the flash as `sram_*` (M4: the whole
+//! synthesized flash, one per console, Peach's internal.bup shape). The VMU is M4's next.
 
 use crate::{FbFile, FbStatus, Files, NotFound, game_id, put_str, read_at, sheet_text};
 use orange_core::Dreamcast;
@@ -85,6 +85,8 @@ pub struct Core {
     size: (u32, u32),
     /// Audio frames owed to the app (silence until M5), fractional.
     audio: f64,
+    /// A field has run since create or reset: the flash can no longer be restored.
+    started: bool,
     pub poisoned: bool,
 }
 
@@ -187,6 +189,7 @@ impl Core {
             frame: vec![0; MAX_W * MAX_H * 4],
             size: (MAX_W as u32, MAX_H as u32),
             audio: 0.0,
+            started: false,
             poisoned: false,
         };
         core.picture();
@@ -195,8 +198,12 @@ impl Core {
 
     pub fn reset(&mut self) -> FbStatus {
         match boot(&self.files) {
-            Ok((dc, id)) => {
+            Ok((mut dc, id)) => {
+                // the flash is the console's: it survives a power-on
+                dc.bus.flash = std::mem::take(&mut self.dc.bus.flash);
+                dc.bus.flash_dirty = self.dc.bus.flash_dirty;
                 self.dc = dc;
+                self.started = false;
                 self.id = id;
                 self.audio = 0.0;
                 self.picture();
@@ -207,6 +214,7 @@ impl Core {
     }
 
     pub fn run_frame(&mut self) {
+        self.started = true;
         self.apply_input();
         self.dc.run_field();
         self.picture();
@@ -227,6 +235,36 @@ impl Core {
             }
             Err(_) => FbStatus::ErrState,
         }
+    }
+
+    /// `sram_*`: the whole flash (`FLASH_SIZE`), our synthesized layout only.
+    pub fn sram(&self) -> &[u8] {
+        &self.dc.bus.flash
+    }
+
+    /// Copies the flash out and clears `sram_dirty`.
+    pub fn sram_read(&mut self, out: &mut [u8]) -> usize {
+        let n = out.len().min(self.dc.bus.flash.len());
+        out[..n].copy_from_slice(&self.dc.bus.flash[..n]);
+        self.dc.bus.flash_dirty = false;
+        n
+    }
+
+    /// Exactly the flash's size (else FB_ERR_ARG), before the first field (else FB_ERR_SAVE).
+    pub fn sram_write(&mut self, data: &[u8]) -> FbStatus {
+        if data.len() != self.dc.bus.flash.len() {
+            return FbStatus::ErrArg;
+        }
+        if self.started {
+            return FbStatus::ErrSave;
+        }
+        self.dc.bus.flash.copy_from_slice(data);
+        self.dc.bus.flash_dirty = false;
+        FbStatus::Ok
+    }
+
+    pub fn sram_dirty(&self) -> bool {
+        self.dc.bus.flash_dirty
     }
 
     pub fn framebuffer(&self) -> *const u8 {

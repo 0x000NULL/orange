@@ -39,6 +39,8 @@ pub struct Machine {
     pub ram: Vec<u8>,
     pub rom: Vec<u8>,
     pub flash: Vec<u8>,
+    /// The flash was written or erased (FLASHROM) since the apps last read it (`sram_dirty`).
+    pub flash_dirty: bool,
     pub vram: Vec<u8>,
     pub aram: Vec<u8>,
     /// The G2 bus DMA (observed; holly/g2dma.rs).
@@ -139,6 +141,7 @@ impl Machine {
             ram: vec![0; RAM_SIZE],
             rom: vec![0; ROM_SIZE],
             flash: vec![0xFF; FLASH_SIZE],
+            flash_dirty: false,
             vram: vec![0; VRAM_SIZE],
             aram: vec![0; ARAM_SIZE],
             g2dma: Default::default(),

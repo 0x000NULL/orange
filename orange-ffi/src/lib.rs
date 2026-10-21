@@ -509,36 +509,49 @@ pub unsafe extern "C" fn fb_orange_set_input(core: *mut FbCore, port: u32, mask:
     machine::with(core, (), |c| c.set_input(port, mask))
 }
 
-/// No saves in this draft (the flash and the VMU are M4's).
+/// The console's flash, one per console: its whole 256 KiB (our synthesized layout).
 ///
 /// # Safety
 /// `core` is NULL or a live core.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fb_orange_sram_size(_core: *const FbCore) -> usize {
-    0
+pub unsafe extern "C" fn fb_orange_sram_size(core: *const FbCore) -> usize {
+    machine::with(core.cast_mut(), 0, |c| c.sram().len())
 }
 
+/// Copies at most `cap` bytes of the flash; returns the bytes copied and clears `sram_dirty`.
+///
 /// # Safety
-/// `core` is NULL or a live core.
+/// `core` is NULL or a live core; `out` is NULL or valid for `cap` bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fb_orange_sram_read(_core: *const FbCore, _out: *mut u8, _cap: usize) -> usize {
-    0
+pub unsafe extern "C" fn fb_orange_sram_read(core: *const FbCore, out: *mut u8, cap: usize) -> usize {
+    if out.is_null() {
+        return 0;
+    }
+    let out = unsafe { std::slice::from_raw_parts_mut(out, cap) };
+    machine::with(core.cast_mut(), 0, |c| c.sram_read(out))
 }
 
-/// FB_ERR_SAVE: nothing to restore in this draft.
+/// The flash restored: exactly `sram_size` bytes (else FB_ERR_ARG) before the first frame (else
+/// FB_ERR_SAVE); either refusal changes nothing.
+///
+/// # Safety
+/// `core` is NULL or a live core; `data` is NULL or valid for `len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_sram_write(core: *mut FbCore, data: *const u8, len: usize) -> FbStatus {
+    if data.is_null() {
+        return FbStatus::ErrArg;
+    }
+    let data = unsafe { std::slice::from_raw_parts(data, len) };
+    machine::status(core, |c| c.sram_write(data))
+}
+
+/// True once the game has written or erased the flash since the last `sram_read`.
 ///
 /// # Safety
 /// `core` is NULL or a live core.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fb_orange_sram_write(core: *mut FbCore, _data: *const u8, _len: usize) -> FbStatus {
-    machine::status(core, |_| FbStatus::ErrSave)
-}
-
-/// # Safety
-/// `core` is NULL or a live core.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn fb_orange_sram_dirty(_core: *const FbCore) -> bool {
-    false
+pub unsafe extern "C" fn fb_orange_sram_dirty(core: *const FbCore) -> bool {
+    machine::with(core.cast_mut(), false, |c| c.sram_dirty())
 }
 
 /// The machine as a state (Orange's own format, `ORNGCORE`, versioned; no disc, no saves),

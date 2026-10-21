@@ -107,7 +107,7 @@ fn every_call_takes_a_null_core() {
         fb_orange_set_axes(n, 0, [0i16; 6].as_ptr(), 6);
         assert!(!fb_orange_pad_analog(n, 0));
         assert_eq!(fb_orange_sram_size(n), 0);
-        assert_eq!(fb_orange_sram_read(n, null_mut(), 0), 0);
+        assert_eq!(fb_orange_sram_read(n, [0u8; 4].as_mut_ptr(), 4), 0);
         assert_eq!(fb_orange_sram_write(n, null(), 0), FbStatus::ErrArg);
         assert!(!fb_orange_sram_dirty(n));
         let (mut p, mut l) = (std::ptr::dangling_mut::<u8>(), 1usize);
@@ -202,13 +202,37 @@ fn audio_is_paced_at_48_khz() {
     unsafe { fb_orange_destroy(c) };
 }
 
+/// The flash as `sram_*` (Peach's internal.bup shape): the whole 256 KiB, restored before the
+/// first frame only, the wrong length refused, kept across reset, never in a state.
 #[test]
-fn saves_are_not_in_this_draft_yet() {
+fn the_flash_is_the_consoles_save() {
     let d = Disc::new("hello", "gdi");
     let (c, _) = d.create();
     unsafe {
-        assert_eq!(fb_orange_sram_size(c), 0);
-        assert_eq!(fb_orange_sram_write(c, [0u8; 4].as_ptr(), 4), FbStatus::ErrSave);
+        let n = fb_orange_sram_size(c);
+        assert_eq!(n, 256 * 1024);
+        let mut fresh = vec![0u8; n];
+        assert_eq!(fb_orange_sram_read(c, fresh.as_mut_ptr(), n), n);
+        assert!(!fb_orange_sram_dirty(c));
+        // a restore: the wrong length is ARG, the right one OK, both before the first frame
+        let mut mine = fresh.clone();
+        mine[0x8000..0x8010].copy_from_slice(b"ORANGE FLASH OK!");
+        assert_eq!(fb_orange_sram_write(c, mine.as_ptr(), n - 1), FbStatus::ErrArg);
+        assert_eq!(fb_orange_sram_write(c, mine.as_ptr(), n), FbStatus::Ok);
+        run(c, 1);
+        assert_eq!(fb_orange_sram_write(c, fresh.as_ptr(), n), FbStatus::ErrSave, "after the first frame");
+        let mut back = vec![0u8; n];
+        assert_eq!(fb_orange_sram_read(c, back.as_mut_ptr(), n), n);
+        assert_eq!(back, mine, "unchanged by the refusal");
+        // a state carries no flash: loading one keeps the live flash
+        let s = save(c);
+        assert_eq!(fb_orange_reset(c), FbStatus::Ok);
+        fb_orange_sram_read(c, back.as_mut_ptr(), n);
+        assert_eq!(back, mine, "the flash survives reset");
+        assert_eq!(fb_orange_sram_write(c, fresh.as_ptr(), n), FbStatus::Ok, "a power-on restores again");
+        assert_eq!(fb_orange_state_load(c, s.as_ptr(), s.len()), FbStatus::Ok);
+        fb_orange_sram_read(c, back.as_mut_ptr(), n);
+        assert_eq!(back, fresh, "a state never rolls the flash back");
         fb_orange_destroy(c);
     }
 }

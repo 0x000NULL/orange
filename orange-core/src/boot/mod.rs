@@ -292,11 +292,13 @@ fn flashrom(dc: &mut Dreamcast, r: [u32; 16]) -> Option<u32> {
                 let b = dc.bus.read8(r[5].wrapping_add(i));
                 dc.bus.flash[(r[4] + i) as usize] &= b;
             }
+            dc.bus.flash_dirty = true;
             Some(r[6])
         }
         3 => match FLASH_PARTITIONS.iter().find(|p| p.0 == r[4]) {
             Some(&(off, size)) => {
                 dc.bus.flash[off as usize..(off + size) as usize].fill(0xFF);
+                dc.bus.flash_dirty = true;
                 Some(0)
             }
             None => Some(u32::MAX),
@@ -352,7 +354,9 @@ mod tests {
         assert_eq!(call(&mut dc, &[(7, 0), (4, 5), (5, buf)]), u32::MAX);
         // WRITE only clears bits: F0h over a blank byte, then 0Fh over that leaves 00h
         dc.bus.write8(buf, 0xF0);
+        assert!(!dc.bus.flash_dirty);
         assert_eq!(call(&mut dc, &[(7, 2), (4, 0x8001), (5, buf), (6, 1)]), 1);
+        assert!(dc.bus.flash_dirty, "a write marks the flash for the apps' save");
         dc.bus.write8(buf, 0x0F);
         call(&mut dc, &[(7, 2), (4, 0x8001), (5, buf), (6, 1)]);
         // READ it back

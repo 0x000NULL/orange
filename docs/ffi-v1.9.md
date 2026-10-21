@@ -47,7 +47,7 @@ draft), and of v1.8: `FB_ERR_IO`.
 | `set_axes` | LX, LY = **the stick** (-32768..32767, Y positive down, mapped to 0..255 with 128 at rest; no dead zone: the app's); axes 4, 5 = **L, R, the analog triggers** (v1.7's numbering: 0 released .. 32767 fully down, mapped to 0..255). RX, RY ignored. `count` below 6: the missing axes at rest (stick centred, triggers released); never an error |
 | `pad_analog` | true for a plugged-in controller |
 | `audio_read` | 48 kHz stereo, paced by emulated time (800.8 frames a field). **In this draft: silence** (the AICA's output is M5); the pace is real, so the apps' audio path and test 3 run unchanged when sound arrives |
-| `sram_*` | **size 0 in this draft**: nothing is saved yet (the flash and the VMU, "Not in this draft"). `sram_write` is `FB_ERR_SAVE` |
+| `sram_*` | **the console's flash, one per console, not per game** (M4, 2026-10-21; Peach's internal.bup shape): **exactly 262144 bytes**, the whole synthesized flash (memory.html's 256 KB; the whole of it, so a later finding about its layout never changes the file's size). **Our synthesized layout only**: the apps keep and restore the bytes this core gave them, never a flash from anywhere else (no BIOS and no flash, ever). The apps store one Orange flash file and restore it before every first frame; `sram_write` takes exactly 262144 bytes before the first frame (another length `FB_ERR_ARG`; the right length after the first frame `FB_ERR_SAVE`; either changes nothing). It survives `reset`; a state never carries it, so a load never rolls it back. `sram_dirty` once the game writes or erases it (the FLASHROM calls), cleared by `sram_read`; the apps keep a `.bak` before each overwrite |
 | `state_*` | **Orange's own format** (M4, `orange-core/src/state.rs`, Mango's framework): the magic `ORNGCORE`, its version (1), the disc's identity (IP.BIN's product number and version, FNV-1a 64s of its device information and title: 32 bytes), then tagged sections (`SH4 `, `BUS `, `HLE `, `MISC`) of little-endian fields, independent of the host. About 27 MB (RAM 16 MiB, video RAM 8 MiB, sound RAM 2 MiB, the rest); **the apps compress it**. **No disc, no flash, no VMU, no host inputs**: a load keeps the live ones. Another version's, another disc's (a set's other disc included) or a damaged state is `FB_ERR_STATE` and changes nothing. `state_save` allocates; `buffer_free` frees it |
 | `reset` | a power-on with the same disc; host inputs stay |
 
@@ -115,13 +115,12 @@ No new types and no new status. `FbStatus`, `FbFile`, `FbDisplay`, `FbPadKind` a
   - **The VMU** (M4): `card_*` with slot = port, each controller's first VMU, its image size
     from an allowed source at M4; the LCD and the clock are later still. No VMU minigames
     (out of scope).
-  - **The flash** (M4): the console's settings, one per console, **Peach's `internal.bup`
-    shape** (Android's comment, so its ConsoleSave carries over): `sram_*`, an exact size,
-    `FB_ERR_ARG` for another length, `FB_ERR_SAVE` after the first field, the apps' `.bak`
-    beside it; our synthesized layout only, never a dumped flash.
+  - **The flash: in** (M4, 2026-10-21, on `m7-ffi`; part 1's `sram_*` row).
   - **Rumble** (M4): v1.3 `rumble` for the Puru Puru pack.
   - **The clock** (`set_rtc`, Peach's contract) when the RTC is modelled from an allowed source.
-  - **The region** (Peach's `set_region` shape) with the flash.
+  - **The region: deferred** (2026-10-21). The console's region would live in the
+    flash's settings, and no source we hold gives that layout; the disc's areas drive what is
+    needed now. `set_region` (Peach's shape) comes only with a source for the settings layout.
   - **The GPU renderer and its scale** (M3): v1.7 item 1's calls under `fb_orange_`, the
     framebuffer then one field late (v1.7 rule (b)'s readback). **That revision takes Mango's
     blocker-A resolution word for word** (on iOS's comment): a background
