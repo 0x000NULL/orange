@@ -486,11 +486,16 @@ macro_rules! access {
                     if o < 0x8000 && self.access_log.is_some() {
                         self.log_access(0x0C00_0000 | o as u32, None);
                     }
+                    let v = get(&self.ram, o);
                     if self.watch.is_some() {
-                        // a watched RAM read freezes the PC ring too (not counted with `:w`)
+                        // a watched RAM read freezes the PC ring too (not counted with `:w`), and
+                        // is counted per reading PC (`watch_pcs`), as register accesses are. A watch
+                        // over code also counts the CPU's instruction fetches (seen on SA2's
+                        // 8C0C10A4h, 2026-10-21): watch data only
                         self.watch_access(0x0C00_0000 | o as u32, None);
+                        self.note_watch_pc(0x0C00_0000 | o as u32, v as u32);
                     }
-                    get(&self.ram, o)
+                    v
                 }
                 Target::Rom(o) => get(&self.rom, o),
                 Target::Flash(o) => get(&self.flash, o),
@@ -567,6 +572,8 @@ mod tests {
             m.write32(0x8C05_D774, 4);
             assert_eq!(m.watch_hit, Some(want), "writes only: {writes_only}");
             assert_eq!(m.watch_writes.len(), 4, "every write in the range is logged");
+            // both reads are counted under the reading PC (watch_pc), with the last value read
+            assert_eq!(m.watch_pcs.get(&m.watch_pc).map(|e| e.0), Some(2), "reads by PC");
         }
     }
 
