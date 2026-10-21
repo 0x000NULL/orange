@@ -146,8 +146,10 @@ No new types and no new status. `FbStatus`, `FbFile`, `FbDisplay`, `FbPadKind` a
 the draft proposes a new MIT program, **`fbtest`**: it writes a fixed pattern straight into
 the frame buffer and sets FB_R_CTRL, FB_R_SIZE and FB_R_SOF1 (pvr.html's registers, already
 used and settled by our scan-out), no TA. Through `create_disc`, 60 `run_frame` calls with no
-input: **640 x 480, the FNV-1a 64 of `fb_orange_framebuffer`'s bytes pinned at implementation**,
-with `game_id` and `disc_id`; shipped with releases as `orange-fbtest.gdi` and its track files,
+input: **640 x 480, the FNV-1a 64 of `fb_orange_framebuffer`'s bytes: `96b700b772edb565`**
+(pinned 2026-10-21 on `m7-ffi` after the contact sheet was reviewed; the same from
+`.gdi`, `.cue` and `.chd`), with `game_id` `t-orange` and `disc_id` `t-orange-0-v1000` (every one
+of our programs carries the same product number); shipped with releases as `orange-fbtest.gdi` and its track files,
 each with a `.sha256`. fbcore adds it in `rust/fbcore/tests/golden.rs`, mirrored in
 `CoreTests.swift`, when Orange is pinned.
 

@@ -10,6 +10,7 @@ SA1 (2026-10-18; SA1 not in RomM).
 |---|---|---|---|
 | hello | `.gdi`, `.cue`, `.chd` | boots through the HLE boot (IP.BIN's bootstrap, then 1ST_READ.BIN), prints over the SCIF, beats the mailbox's heartbeat; no unimplemented instruction, no failed syscall | M0 |
 | cputest | `.gdi`, `.cue`, `.chd` | PASS, 29 checks: integer (division, 64-bit multiply, SHAD, SWAP.W), FPU (FDIV single and double, FSQRT, FTRC saturation, FIPR, FTRV, the pair-move order), exceptions (TRAPA, address error, FPU disable), the MMU (a mapping, a TLB-miss refill through LDTLB), store queues, OC RAM, a TMU0 interrupt (INTEVT 400h), a DMAC transfer; `tests/cputest.rs` is the gate | M1 |
+| fbtest | `.gdi`, `.cue`, `.chd` | the apps' golden (v1.9, `m7-ffi`): a fixed 640 x 480 RGB565 picture written straight into the frame buffer and shown through FB_R_CTRL/SIZE/SOF1, no TA (eight colour bars over a red/green ramp on a blue checkerboard; contact sheet reviewed 2026-10-21); through `create_disc`, 60 frames: FNV-1a 64 `96b700b772edb565`, the same from every container; `orange-ffi/tests/abi.rs` | M7 |
 | bench | `.gdi`, `.cue`, `.chd` | runs forever (FTRV transforms, integer checksum, copies), beating the heartbeat: the speed program (PROGRESS "Speed") | M1 |
 
 ## Titles

@@ -231,7 +231,23 @@ impl Dreamcast {
                 self.cpu.interrupt(code);
             }
         }
+        if let Some(n) = self.hle.lid.as_mut()
+            && *n != boot::LID_HELD
+        {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                self.hle.lid = None;
+            }
+        }
         self.field += 1;
+    }
+
+    /// Changes the disc as a lid opening does: the drive reports its lid open for `fields`
+    /// fields, then closed on `disc`; with no disc the lid stays open (CORE-ABI v1.3's swap).
+    /// Reads fail while it is open.
+    pub fn swap_disc(&mut self, disc: Option<disc::Disc>, fields: u32) {
+        self.hle.lid = Some(if disc.is_some() { fields.max(1) } else { boot::LID_HELD });
+        self.disc = disc;
     }
 
     /// The text our programs sent through the SCIF.

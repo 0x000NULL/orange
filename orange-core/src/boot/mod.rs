@@ -63,6 +63,28 @@ pub struct Hle {
     pub gd_status: std::collections::HashMap<u32, (i32, u32)>,
     /// GD-ROM vector calls by (r6, r7), counted (diagnostics: which functions a title uses).
     pub gd_calls: std::collections::BTreeMap<(i32, u32), u64>,
+    /// The drive's lid: None closed; Some(n) open, closing after n more fields (`LID_HELD`: until
+    /// a disc is given). Set by `Dreamcast::swap_disc`.
+    pub lid: Option<u32>,
+}
+
+/// `Hle::lid` held open with no disc to close on.
+pub const LID_HELD: u32 = u32::MAX;
+
+/// GDROM_CHECK_DRIVE's drive statuses (Comstedt, syscalls.html): 2 standby, 6 "drive lid is
+/// open", 7 "lid is closed, but there is no disc"; and its disc type 80h, a GD-ROM.
+pub const DRIVE_STANDBY: u32 = 2;
+pub const DRIVE_LID_OPEN: u32 = 6;
+pub const DRIVE_NO_DISC: u32 = 7;
+pub const DISC_GDROM: u32 = 0x80;
+
+/// The drive status and disc type CHECK_DRIVE reports now.
+pub fn drive_status(dc: &Dreamcast) -> (u32, u32) {
+    match (dc.hle.lid, &dc.disc) {
+        (Some(_), _) => (DRIVE_LID_OPEN, 0),
+        (None, None) => (DRIVE_NO_DISC, 0),
+        (None, Some(_)) => (DRIVE_STANDBY, DISC_GDROM),
+    }
 }
 
 /// Loads IP.BIN and the boot file from the disc and sets the machine up to run IP.BIN's entry.
@@ -152,9 +174,10 @@ pub fn syscall(dc: &mut Dreamcast, pc: u32) {
             (-1, 1) => Some(0),               // MISC_SETVECTOR: accepted, superfunctions 1-7 are not dispatched yet
             (0, 2) | (0, 3) | (0, 9) => None, // MAINLOOP, INIT, RESET: nothing queued
             (0, 4) => {
-                // CHECK_DRIVE: standby (2), a GD-ROM (80h)
-                dc.bus.write32(r[4], 2);
-                dc.bus.write32(r[4].wrapping_add(4), 0x80);
+                // CHECK_DRIVE: standby with a GD-ROM, the lid open, or no disc (`drive_status`)
+                let (status, kind) = drive_status(dc);
+                dc.bus.write32(r[4], status);
+                dc.bus.write32(r[4].wrapping_add(4), kind);
                 Some(0)
             }
             (0, 10) => Some(0), // SECTOR_MODE
@@ -284,6 +307,9 @@ fn flashrom(dc: &mut Dreamcast, r: [u32; 16]) -> Option<u32> {
 
 /// GD command 17 (observed): `count` sectors from `fad` to `buf`. Returns the request status.
 fn gd_read(dc: &mut Dreamcast, fad: u32, count: u32, buf: u32) -> i32 {
+    if dc.hle.lid.is_some() {
+        return -1;
+    }
     let Some(disc) = dc.disc.as_mut() else { return -1 };
     match disc.read_bytes(fad.wrapping_sub(150), count as usize * crate::disc::SECTOR) {
         Ok(data) => {
@@ -335,6 +361,27 @@ mod tests {
         // DELETE the partition: all ones again
         assert_eq!(call(&mut dc, &[(7, 3), (4, 0x8000)]), 0);
         assert_eq!(dc.bus.flash[0x8001], 0xFF);
+    }
+
+    fn check_drive(dc: &mut Dreamcast) -> (u32, u32) {
+        let out = 0x8C20_0200;
+        (dc.cpu.r[4], dc.cpu.r[6], dc.cpu.r[7]) = (out, 0, 4);
+        syscall(dc, STUB_GDROM);
+        (dc.bus.read32(out), dc.bus.read32(out + 4))
+    }
+
+    #[test]
+    fn check_drive_reports_the_lid_and_no_disc() {
+        let mut dc = Dreamcast::new();
+        assert_eq!(check_drive(&mut dc), (DRIVE_NO_DISC, 0), "no disc, lid closed");
+        dc.swap_disc(None, 60);
+        assert_eq!(check_drive(&mut dc), (DRIVE_LID_OPEN, 0));
+        for _ in 0..100 {
+            dc.run_field();
+        }
+        assert_eq!(check_drive(&mut dc), (DRIVE_LID_OPEN, 0), "held open with no disc");
+        let (status, ext) = gd_command(&mut dc, 17, [0xB06E, 1, 0x8C30_0000, 0]);
+        assert_eq!((status, ext[2]), (u32::MAX, 0), "no read with the lid open");
     }
 
     /// SEND_COMMAND then CHECK_COMMAND; returns (CHECK's status, the four extended-status words).

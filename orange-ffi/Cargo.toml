@@ -12,3 +12,4 @@ crate-type = ["rlib"]
 
 [dependencies]
 orange-core = { path = "../orange-core" }
+orange-sw = { path = "../orange-sw" }

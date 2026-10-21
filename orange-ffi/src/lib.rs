@@ -1,5 +1,8 @@
-//! CORE-ABI for the apps (`..\ios\docs\CORE-ABI.md`); M7. For now the version and the core-less
-//! disc probe (`docs/ffi-v1.9.md`, "The disc probe"; basket's `docs/DISC-PROBE.md` is the rule).
+//! CORE-ABI for the apps (`..\ios\docs\CORE-ABI.md`); M7. The core-less disc probe
+//! (`docs/ffi-v1.9.md`, "The disc probe"; basket's `docs/DISC-PROBE.md` is the rule), and the core
+//! (parts 1 and 2 of the same doc: a draft, on the `m7-ffi` branch until the freeze).
+
+mod machine;
 
 use orange_core::disc::{Disc, HD_LBA, RAW, ReadSeek, SECTOR, chd, cue, gdi, ipbin};
 use std::ffi::{CStr, c_char, c_void};
@@ -343,6 +346,298 @@ pub unsafe extern "C" fn fb_orange_probe(
             if why == NotFound::ReadError { FbStatus::ErrIo } else { FbStatus::ErrRom }
         }
     }
+}
+
+// ---- The core (docs/ffi-v1.9.md, parts 1 and 2: a draft, on m7-ffi until the freeze) ----------
+
+pub use machine::{FB_DISPLAY_ASPECT_4_3, FB_DISPLAY_VARIABLE_SIZE, FbDisplay, FbInfo};
+
+/// The opaque core handle.
+pub type FbCore = machine::Core;
+
+/// The newest CORE-ABI revision whose calls Orange carries.
+#[unsafe(no_mangle)]
+pub extern "C" fn fb_orange_abi_minor() -> u32 {
+    9
+}
+
+unsafe fn set_out(out: *mut FbStatus, s: FbStatus) {
+    if let Some(o) = unsafe { out.as_mut() } {
+        *o = s;
+    }
+}
+
+/// Always NULL with FB_ERR_ROM: every Dreamcast program is a disc (`create_disc`). `bios` is
+/// never read.
+///
+/// # Safety
+/// `out` is NULL or valid for writing.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_create(
+    _rom: *const u8,
+    _rom_len: usize,
+    _bios: *const u8,
+    _bios_len: usize,
+    out: *mut FbStatus,
+) -> *mut FbCore {
+    unsafe { set_out(out, FbStatus::ErrRom) };
+    std::ptr::null_mut()
+}
+
+/// A `.gdi`, `.cue` or `.chd` through the app's callbacks (CORE-ABI v1.3's disc rules); NULL with
+/// FB_ERR_ROM (not a Dreamcast disc), FB_ERR_IO (it couldn't be read) or FB_ERR_ARG.
+///
+/// # Safety
+/// `files` points to `count` valid `FbFile`s whose `ctx` and `read` stay valid until `destroy` or a
+/// `set_disc` that replaces the disc returns; `out` is NULL or valid for writing.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_create_disc(files: *const FbFile, count: usize, out: *mut FbStatus) -> *mut FbCore {
+    let Some(files) = (unsafe { machine::files(files, count) }) else {
+        unsafe { set_out(out, FbStatus::ErrArg) };
+        return std::ptr::null_mut();
+    };
+    let made = catch_unwind(AssertUnwindSafe(|| machine::Core::new(files))).unwrap_or(Err(FbStatus::ErrPanic));
+    match made {
+        Ok(c) => {
+            unsafe { set_out(out, FbStatus::Ok) };
+            Box::into_raw(Box::new(c))
+        }
+        Err(s) => {
+            unsafe { set_out(out, s) };
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// # Safety
+/// `core` is NULL or from `create_disc`, not yet destroyed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_destroy(core: *mut FbCore) {
+    if !core.is_null() {
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(unsafe { Box::from_raw(core) })));
+    }
+}
+
+/// # Safety
+/// `core` is NULL or a live core.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_info(core: *const FbCore) -> FbInfo {
+    machine::with(core.cast_mut(), FbInfo::default(), |_| FbInfo {
+        width: machine::MAX_W as u32,
+        height: machine::MAX_H as u32,
+        fps_num: machine::FPS_NUM,
+        fps_den: machine::FPS_DEN,
+        sample_rate: 48_000,
+        ports: 4,
+    })
+}
+
+/// # Safety
+/// `core` is NULL or a live core.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_display(core: *const FbCore) -> FbDisplay {
+    machine::with(core.cast_mut(), FbDisplay::default(), |_| FbDisplay {
+        base_width: machine::MAX_W as u32,
+        base_height: machine::MAX_H as u32,
+        max_width: machine::MAX_W as u32,
+        max_height: machine::MAX_H as u32,
+        tv_par_num: 1,
+        tv_par_den: 1,
+        flags: FB_DISPLAY_VARIABLE_SIZE | FB_DISPLAY_ASPECT_4_3,
+    })
+}
+
+/// # Safety
+/// `core` is NULL or a live core.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_reset(core: *mut FbCore) -> FbStatus {
+    machine::status(core, |c| c.reset())
+}
+
+/// # Safety
+/// `core` is NULL or a live core.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_run_frame(core: *mut FbCore) -> FbStatus {
+    machine::status(core, |c| {
+        c.run_frame();
+        FbStatus::Ok
+    })
+}
+
+/// `frame_size`'s RGBA8888 picture, stride width * 4, valid until the next call that runs,
+/// loads or resets; the pointer never moves. NULL for a NULL or poisoned core.
+///
+/// # Safety
+/// `core` is NULL or a live core.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_framebuffer(core: *const FbCore) -> *const u8 {
+    machine::with(core.cast_mut(), std::ptr::null(), |c| c.framebuffer())
+}
+
+/// # Safety
+/// `core` is NULL or a live core; `width` and `height` are NULL or valid for writing.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_frame_size(core: *const FbCore, width: *mut u32, height: *mut u32) {
+    let (w, h) = machine::with(core.cast_mut(), (0, 0), |c| c.frame_size());
+    unsafe {
+        if let Some(o) = width.as_mut() {
+            *o = w;
+        }
+        if let Some(o) = height.as_mut() {
+            *o = h;
+        }
+    }
+}
+
+/// Up to `max_frames` stereo frames of i16 at 48 kHz; silence until the AICA (M5).
+///
+/// # Safety
+/// `core` is NULL or a live core; `out` is NULL or valid for `max_frames * 2` samples.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_audio_read(core: *mut FbCore, out: *mut i16, max_frames: usize) -> usize {
+    if out.is_null() {
+        return 0;
+    }
+    let buf = unsafe { std::slice::from_raw_parts_mut(out, max_frames.saturating_mul(2)) };
+    machine::with(core, 0, |c| c.audio_read(buf))
+}
+
+/// # Safety
+/// `core` is NULL or a live core.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_set_input(core: *mut FbCore, port: u32, mask: u32) {
+    machine::with(core, (), |c| c.set_input(port, mask))
+}
+
+/// No saves in this draft (the flash and the VMU are M4's).
+///
+/// # Safety
+/// `core` is NULL or a live core.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_sram_size(_core: *const FbCore) -> usize {
+    0
+}
+
+/// # Safety
+/// `core` is NULL or a live core.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_sram_read(_core: *const FbCore, _out: *mut u8, _cap: usize) -> usize {
+    0
+}
+
+/// FB_ERR_SAVE: nothing to restore in this draft.
+///
+/// # Safety
+/// `core` is NULL or a live core.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_sram_write(core: *mut FbCore, _data: *const u8, _len: usize) -> FbStatus {
+    machine::status(core, |_| FbStatus::ErrSave)
+}
+
+/// # Safety
+/// `core` is NULL or a live core.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_sram_dirty(_core: *const FbCore) -> bool {
+    false
+}
+
+/// FB_ERR_STATE: Orange's state format is M4's.
+///
+/// # Safety
+/// `core` is NULL or a live core; `out` and `out_len` are NULL or valid for writing.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_state_save(core: *mut FbCore, out: *mut *mut u8, out_len: *mut usize) -> FbStatus {
+    unsafe {
+        if let Some(o) = out.as_mut() {
+            *o = std::ptr::null_mut();
+        }
+        if let Some(o) = out_len.as_mut() {
+            *o = 0;
+        }
+    }
+    machine::status(core, |_| FbStatus::ErrState)
+}
+
+/// # Safety
+/// `core` is NULL or a live core.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_state_load(core: *mut FbCore, _data: *const u8, _len: usize) -> FbStatus {
+    machine::status(core, |_| FbStatus::ErrState)
+}
+
+/// Nothing is ever allocated in this draft, so there is nothing to free.
+///
+/// # Safety
+/// `ptr` is NULL or from `state_save`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_buffer_free(_ptr: *mut u8, _len: usize) {}
+
+/// v1.3: FB_PAD_NONE unplugs; any other kind plugs in the standard controller.
+///
+/// # Safety
+/// `core` is NULL or a live core.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_set_pad(core: *mut FbCore, port: u32, kind: u32) {
+    machine::with(core, (), |c| c.set_pad(port, kind))
+}
+
+/// v1.3 with v1.7's numbering: LX, LY the stick; axes 4, 5 the L and R triggers; RX, RY ignored.
+///
+/// # Safety
+/// `core` is NULL or a live core; `axes` is NULL or valid for `count` values.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_set_axes(core: *mut FbCore, port: u32, axes: *const i16, count: u32) {
+    let axes = if axes.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(axes, count as usize) } };
+    machine::with(core, (), |c| c.set_axes(port, axes))
+}
+
+/// # Safety
+/// `core` is NULL or a live core.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_pad_analog(core: *const FbCore, port: u32) -> bool {
+    machine::with(core.cast_mut(), false, |c| c.pad_analog(port))
+}
+
+/// v1.3's swap, rule (c): another set is FB_ERR_ROM, an unreadable disc FB_ERR_IO; count 0 opens
+/// the lid.
+///
+/// # Safety
+/// `core` is NULL or a live core; `files` as for `create_disc` (or NULL with `count` 0).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_set_disc(core: *mut FbCore, files: *const FbFile, count: usize) -> FbStatus {
+    let files = if count == 0 {
+        None
+    } else {
+        match unsafe { machine::files(files, count) } {
+            Some(f) => Some(f),
+            None => return FbStatus::ErrArg,
+        }
+    };
+    machine::status(core, |c| c.set_disc(files))
+}
+
+/// # Safety
+/// `core` is NULL or a live core; `out` is NULL or valid for `cap` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_disc_id(core: *const FbCore, out: *mut c_char, cap: usize) -> usize {
+    let s = machine::with(core.cast_mut(), String::new(), |c| c.id.disc_id.clone());
+    unsafe { machine::put(&s, out, cap) }
+}
+
+/// # Safety
+/// `core` is NULL or a live core; `out` is NULL or valid for `cap` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_game_id(core: *const FbCore, out: *mut c_char, cap: usize) -> usize {
+    let s = machine::with(core.cast_mut(), String::new(), |c| c.id.game_id.clone());
+    unsafe { machine::put(&s, out, cap) }
+}
+
+/// # Safety
+/// `core` is NULL or a live core; `out` is NULL or valid for `cap` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_title(core: *const FbCore, out: *mut c_char, cap: usize) -> usize {
+    let s = machine::with(core.cast_mut(), String::new(), |c| c.id.title.clone());
+    unsafe { machine::put(&s, out, cap) }
 }
 
 #[cfg(test)]

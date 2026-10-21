@@ -1,5 +1,5 @@
-//! The Maple bus: its DMA and the devices on the four ports (M2: one standard controller on port
-//! A, nothing pressed; M4 adds input, the VMU and the rumble pack).
+//! The Maple bus: its DMA and the devices on the four ports (a standard controller on each port
+//! that has one plugged in, port A by default; M4 adds the VMU and the rumble pack).
 //!
 //! Source: Marcus Comstedt, "Maple Bus" (mc.pp.se/dc/maplebus.html, modified 2001-02-04) and
 //! "Controllers" (controller.html, 2000-08-26): the DMA registers (A05F6C04h the descriptor list,
@@ -30,18 +30,53 @@ pub const BUTTON_A: u16 = 1 << 2;
 pub const BUTTON_START: u16 = 1 << 3;
 pub const BUTTON_UP: u16 = 1 << 4;
 pub const BUTTON_DOWN: u16 = 1 << 5;
+/// The rest of the table (controller.html): "6 LEFT", "7 RIGHT", "9 Y", "10 X".
+pub const BUTTON_LEFT: u16 = 1 << 6;
+pub const BUTTON_RIGHT: u16 = 1 << 7;
+pub const BUTTON_Y: u16 = 1 << 9;
+pub const BUTTON_X: u16 = 1 << 10;
 
 /// The controller's function code and the controls it reports (ours: a standard pad: A, B, X, Y,
 /// Start, the four directions, both triggers and one stick).
 const FUNC_CONTROLLER: u32 = 0x001;
 const CONTROLLER_PRESENT: u32 = 0x000F_06FE;
 
-#[derive(Clone, Debug, Default)]
+/// One port's standard controller as the host holds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pad {
+    /// Plugged in: a port without a controller answers nothing.
+    pub connected: bool,
+    /// `BUTTON_*` held, 1 = pressed.
+    pub buttons: u16,
+    /// The analogue controls, 0-255 (controller.html's fields): the right and left triggers and the
+    /// stick's X and Y. **Rest values are ours** (the page gives none): triggers 0, stick 128.
+    pub rtrigger: u8,
+    pub ltrigger: u8,
+    pub joyx: u8,
+    pub joyy: u8,
+}
+
+impl Pad {
+    /// A controller plugged in, nothing held, at rest.
+    pub const REST: Pad = Pad { connected: true, buttons: 0, rtrigger: 0, ltrigger: 0, joyx: 0x80, joyy: 0x80 };
+}
+
+#[derive(Clone, Debug)]
 pub struct Maple {
     /// One line per request (command, port, words), for the notes; the first 64.
     pub log: Vec<String>,
-    /// Port A's buttons held now (`BUTTON_*`, 1 = pressed); set by the frontend or a script.
+    /// Port A's buttons held now (`BUTTON_*`, 1 = pressed), on top of `pads[0].buttons`; set by the
+    /// frontend's scripts and the test harness.
     pub pressed: u16,
+    /// The four ports' controllers (port A plugged in by default, B-D not).
+    pub pads: [Pad; 4],
+}
+
+impl Default for Maple {
+    fn default() -> Self {
+        let none = Pad { connected: false, ..Pad::REST };
+        Maple { log: Vec::new(), pressed: 0, pads: [Pad::REST, none, none, none] }
+    }
 }
 
 impl Maple {
@@ -62,7 +97,11 @@ impl Maple {
                 let ws: Vec<String> = frame.iter().map(|w| format!("{w:08X}")).collect();
                 self.log.push(format!("maple port {port}: {}", ws.join(" ")));
             }
-            let reply = Self::answer(port, &frame, self.pressed);
+            let mut pad = self.pads[port as usize];
+            if port == 0 {
+                pad.buttons |= self.pressed;
+            }
+            let reply = Self::answer(port, &frame, &pad);
             match reply {
                 Some(words) => {
                     for (i, w) in words.iter().enumerate() {
@@ -79,8 +118,8 @@ impl Maple {
     }
 
     /// The device on `port`'s reply to a request frame, or None for no answer.
-    fn answer(port: u32, frame: &[u32], pressed: u16) -> Option<Vec<u32>> {
-        if port != 0 {
+    fn answer(port: u32, frame: &[u32], pad: &Pad) -> Option<Vec<u32>> {
+        if !pad.connected {
             return None;
         }
         let h = *frame.first()?;
@@ -111,8 +150,11 @@ impl Maple {
                 Some(out)
             }
             9 => {
-                // the held buttons (zero = pressed), triggers at rest, sticks centred
-                Some(vec![header(8, 3), FUNC_CONTROLLER.swap_bytes(), !pressed as u32, 0x8080_8080])
+                // the buttons (zero = pressed), the right and left triggers, the stick; the second
+                // stick (which our controller doesn't report) centred
+                let w1 = (!pad.buttons) as u32 | (pad.rtrigger as u32) << 16 | (pad.ltrigger as u32) << 24;
+                let w2 = pad.joyx as u32 | (pad.joyy as u32) << 8 | 0x8080_0000;
+                Some(vec![header(8, 3), FUNC_CONTROLLER.swap_bytes(), w1, w2])
             }
             3 | 4 => Some(vec![header(7, 0)]),
             _ => Some(vec![header(-3, 0)]),
@@ -182,5 +224,25 @@ mod tests {
         m.dma(&mut ram, 0x0C00_1000);
         assert_eq!(ram.read32(0x2000), 0x0320_0008, "condition (8), 3 words");
         assert_eq!(ram.read32(0x2008), 0x0000_FFF3, "Start (bit 3) and A (bit 2) read as zero");
+        assert_eq!(ram.read32(0x200C), 0x8080_8080, "stick centred, second stick centred");
+    }
+
+    #[test]
+    fn each_port_reports_its_own_pad() {
+        let mut ram = Ram(vec![0; 0x10000]);
+        // port B, last: get condition
+        ram.write32(0x1000, 1 << 31 | 1 << 16 | 1);
+        ram.write32(0x1004, 0x0C00_2000);
+        ram.write32(0x1008, 0x0100_6009);
+        ram.write32(0x100C, FUNC_CONTROLLER.swap_bytes());
+        let mut m = Maple::default();
+        m.dma(&mut ram, 0x0C00_1000);
+        assert_eq!(ram.read32(0x2000), 0xFFFF_FFFF, "port B unplugged by default");
+        m.pads[1] = Pad { buttons: BUTTON_X | BUTTON_RIGHT, rtrigger: 0xFF, ltrigger: 0x40, joyx: 0, joyy: 0xFF, ..Pad::REST };
+        m.pressed = BUTTON_A; // port A's only
+        m.dma(&mut ram, 0x0C00_1000);
+        assert_eq!(ram.read32(0x2000), 0x0360_0008, "condition (8), to 00h from 60h (port B)");
+        assert_eq!(ram.read32(0x2008), 0x40FF_FB7F, "X (bit 10) and RIGHT (bit 7) zero; R FFh, L 40h");
+        assert_eq!(ram.read32(0x200C), 0x8080_FF00, "stick X 0, Y FFh");
     }
 }
