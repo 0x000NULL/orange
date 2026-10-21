@@ -22,7 +22,7 @@ pub const PVR_ID: u32 = 0x17FD_11DB;
 /// The revision register (read only).
 pub const PVR_REVISION_REG: u32 = 0x005F_8004;
 /// **Candidate value:** the lowest tried that Soulcalibur and Crazy Taxi accept: 1 (2026-10-18)
-/// and 10h (2026-10-21) halt both, 11h runs both. Not from any dump or disassembly (CLEAN-ROOM).
+/// and 10h (2026-10-21) halt both, 11h runs both, 12h runs Soulcalibur alike (2026-10-21). Not from any dump or disassembly (CLEAN-ROOM).
 pub const PVR_REVISION: u32 = 0x11;
 pub const REG_COUNT: usize = 0x2000 / 4;
 
