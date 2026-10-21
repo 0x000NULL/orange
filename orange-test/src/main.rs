@@ -34,6 +34,7 @@ fn main() -> ExitCode {
     let mut presses: Vec<(u16, u32, u32)> = Vec::new();
     let mut census_from = 0u32;
     let mut tex_rough: Vec<(u32, u32, u32, bool)> = Vec::new();
+    let mut tex_words: Vec<(u32, u32, u32, bool)> = Vec::new();
     let mut tex_b26: Vec<(u32, u32, u32, PathBuf)> = Vec::new();
     let mut tex_clut = false;
     let mut shot: Option<PathBuf> = None;
@@ -175,6 +176,22 @@ fn main() -> ExitCode {
             }) {
                 Some(t) => tex_rough.push(t),
                 None => return usage("--tex-roughness needs ADDR:WxH[:vq] (hex address in texture memory)"),
+            },
+            // ADDR:WxH[:vq] -> the distinct raw 16-bit texel words (the standing binary-like
+            // filter, CLEAN-ROOM 2026-10-21; format-free, counts only)
+            "--tex-words" => match args.next().and_then(|v| {
+                let mut p = v.split(':');
+                let addr = u32::from_str_radix(p.next()?, 16).ok()?;
+                let (w, h) = p.next()?.split_once('x')?;
+                let vq = match p.next() {
+                    None => false,
+                    Some("vq") => true,
+                    Some(_) => return None,
+                };
+                Some((addr, w.parse().ok()?, h.parse().ok()?, vq))
+            }) {
+                Some(t) => tex_words.push(t),
+                None => return usage("--tex-words needs ADDR:WxH[:vq] (hex address in texture memory)"),
             },
             // ADDR:WxH:OUT.png -> the bit-26 candidate layouts B1-B5, fixed before looking
             // (2026-10-20; commercial images: never committed)
@@ -534,6 +551,10 @@ fn main() -> ExitCode {
     for &(addr, w, h, vq) in &tex_rough {
         let r = tex_roughness(&dc.bus.vram, addr, w, h, vq);
         eprintln!("tex-roughness {addr:06X} {w}x{h}{} {r}", if vq { " vq" } else { "" });
+    }
+    for &(addr, w, h, vq) in &tex_words {
+        let n = distinct_words(&dc.bus.vram, addr, w, h, vq);
+        eprintln!("tex-words {addr:06X} {w}x{h}{}: distinct {n}{}", if vq { " vq" } else { "" }, if n <= 2 { " (binary-like)" } else { "" });
     }
     if tex_clut {
         // every code-5/6 texture, once per word-3 bits 31-21 it was drawn with, with the palette
@@ -967,6 +988,12 @@ fn tex_candidate_sheet(vram: &[u8], addr: u32, w: u32, h: u32) -> orange_core::p
 }
 
 /// The 16-bit texels of a twiddled texture (plain, or VQ: 2x2 blocks, 8-bit twiddled indices).
+/// The standing binary-like filter's measure (CLEAN-ROOM, 2026-10-21): distinct raw 16-bit texel
+/// words over the texture, a VQ one expanded through its codebook. Binary-like = at most 2.
+fn distinct_words(vram: &[u8], addr: u32, w: u32, h: u32, vq: bool) -> usize {
+    texels16(vram, addr, w, h, vq).into_iter().collect::<std::collections::BTreeSet<u32>>().len()
+}
+
 fn texels16(vram: &[u8], addr: u32, w: u32, h: u32, vq: bool) -> Vec<u32> {
     use orange_sw::texture::{Encoding, Texture, twiddle};
     let len = vram.len();
@@ -1817,6 +1844,38 @@ mod tests {
                     println!(
                         "round2 tally {w}x{h} {form} {e}: in scope correct {} wrong {} inconclusive {} merged {} of 20 | binary (out of scope) correct {} wrong {} inconclusive {} merged {} of 5",
                         a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3]
+                    );
+                }
+            }
+        }
+    }
+
+    /// The binary-like filter's validation (CLEAN-ROOM, pre-registered 2026-10-21): round 2's
+    /// content through the same path; binary must count at most 2, in scope more than 2. Prints
+    /// the counts; asserts nothing (an experiment, reported).
+    #[test]
+    #[ignore]
+    fn binary_filter_validation() {
+        for (si, (w, h)) in [(8u32, 8u32), (16, 16), (32, 32), (32, 64)].into_iter().enumerate() {
+            for vq in [false, true] {
+                for e in ["1555", "565", "4444"] {
+                    let mut counts = [Vec::new(), Vec::new()];
+                    for kind in 0..5u32 {
+                        for inst in 0..5u32 {
+                            let tex = fresh(kind, inst, si as u32, w, h);
+                            let vram = control_vram(w, h, vq, e, &|x, y| tex[(y * w + x) as usize]);
+                            counts[(kind == 4) as usize].push(distinct_words(&vram, 0x10_0000, w, h, vq));
+                        }
+                    }
+                    let [ins, bin] = counts;
+                    println!(
+                        "filter {w}x{h} {} {e}: in scope min {} (<= 2: {}) | binary max {} (> 2: {}) {:?}",
+                        if vq { "vq" } else { "plain" },
+                        ins.iter().min().unwrap(),
+                        ins.iter().filter(|&&n| n <= 2).count(),
+                        bin.iter().max().unwrap(),
+                        bin.iter().filter(|&&n| n > 2).count(),
+                        bin
                     );
                 }
             }
