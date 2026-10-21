@@ -5,7 +5,10 @@ The disc probe (below) is approved and built. **Parts 1 and 2 are a DRAFT of 202
 (2026-10-21), sent to the iOS and Android apps for early comment, not for
 freeze.** It freezes only once M4's states, VMU and flash and the clock and region are in, so one
 revision carries everything. Until then it is implemented on the branch
-`m7-ffi`, gated on hello, cputest and fbtest, and stays a branch. Types are CORE-ABI's: `FbFile` (v1.3) and `FbStatus`, with v1.8's
+`m7-ffi`, gated on hello, cputest and fbtest, and stays a branch. **The apps pin Orange only at
+the freeze, with states, the VMU and the flash in, so no "no saves" or "no states" UI is ever
+needed for it** (on iOS's comment). The apps' early comments (Android and iOS,
+2026-10-21) are folded in below. Types are CORE-ABI's: `FbFile` (v1.3) and `FbStatus`, with v1.8's
 `FB_ERR_IO` (7: the disc couldn't be read).
 
 Orange (Sega Dreamcast, No. 12, `fb_orange_`) on fruit-basket-ios `docs/CORE-ABI.md` (v1.6),
@@ -32,7 +35,7 @@ draft), and of v1.8: `FB_ERR_IO`.
 | Call | Orange |
 |---|---|
 | `create` | **`FB_ERR_ROM` always** (Peach's rule): every Dreamcast program, ours included, is a disc. `bios` is never read: no BIOS and no flash, ever; the boot is HLE |
-| `create_disc` | `files[0]` is a **`.gdi`**, a **`.cue`** (their track files in `files[1..count]`, matched by name as the probe matches them) or a **`.chd`**, told by content as the probe tells them. **v1.3's disc rules** (the array and names only for the call; `ctx` and `read` valid until `destroy` or a `set_disc` that replaces the disc returns; reads only inside `fb_orange_` calls, on their thread; streamed, never loaded whole; a read error is a disc error to the game). NULL and `FB_ERR_ROM` for a readable image that is not a Dreamcast disc (the probe's test); NULL and **`FB_ERR_IO`** when it can't be read (v1.8's cases, word for word: a failing or short `read` inside the file, a file the sheet names not given, a CHD that can't be opened or is past DISC-PROBE's caps). A `.m3u` is the app's: it passes one disc's files, and the next disc through `set_disc`. The HLE boot runs IP.BIN, then 1ST_READ.BIN |
+| `create_disc` | `files[0]` is a **`.gdi`**, a **`.cue`** (their track files in `files[1..count]`, matched by name as the probe matches them) or a **`.chd`**, told by content as the probe tells them. **v1.3's disc rules** (the array and names only for the call; `ctx` and `read` valid until `destroy` or a `set_disc` that replaces the disc returns; reads only inside `fb_orange_` calls, on their thread; streamed, never loaded whole; a read error is a disc error to the game). NULL and `FB_ERR_ROM` for a readable image that is not a Dreamcast disc (the probe's test); NULL and **`FB_ERR_IO`** when it can't be read (v1.8's cases, word for word: a failing or short `read` inside the file, a file the sheet names not given, a CHD that can't be opened or is past DISC-PROBE's caps). A `.m3u` is the app's: it passes one disc's files, and the next disc through `set_disc`. **The apps import `.gdi`, `.cue` and `.chd` only**, never a bare track (iOS's comment): the probe's result for a single track is for diagnostics and the library's tests, and DISC-PROBE's routing never sends a lone track here. The sheet grammar is "Sheets" below. The HLE boot runs IP.BIN, then 1ST_READ.BIN |
 | `set_disc` | v1.3's swap: the drive reports its lid open for 60 fields, then closed on the new disc. `count` 0 opens the lid. **Rule (c)** decides which discs it takes; another set is `FB_ERR_ROM`, an unreadable disc `FB_ERR_IO`; either changes nothing |
 | `disc_id` | ASCII `[a-z0-9_-]`, at most 48 bytes, Peach's shape: `<game_id>-<disc>-v<version>`. `<disc>` is the x of IP.BIN's device information "GD-ROMx/y" (offset 20h, ip0000.bin.html), 1 or 2 digits, or `0` when it doesn't read so; `<version>` the four digits of the version "Vn.nnn" (4Ah), or `0000`. Apps keep states per `disc_id` |
 | `FbInfo` | **640 x 480**, NTSC: `fps_num` **20000000**, `fps_den` **333667** (59.9400 Hz: the SH-4's 200 MHz over Orange's field of 3,336,670 cycles, `orange-core` `CYCLES_PER_FIELD`); 48000 Hz; **4 ports**. PAL and VGA timing are not modelled (COMPAT records it) |
@@ -45,7 +48,7 @@ draft), and of v1.8: `FB_ERR_IO`.
 | `pad_analog` | true for a plugged-in controller |
 | `audio_read` | 48 kHz stereo, paced by emulated time (800.8 frames a field). **In this draft: silence** (the AICA's output is M5); the pace is real, so the apps' audio path and test 3 run unchanged when sound arrives |
 | `sram_*` | **size 0 in this draft**: nothing is saved yet (the flash and the VMU, "Not in this draft"). `sram_write` is `FB_ERR_SAVE` |
-| `state_*` | **`FB_ERR_STATE` in this draft** for save and load: Orange's state format is M4's. Apps hide states for Orange until a revision adds them |
+| `state_*` | **`FB_ERR_STATE` in this draft** for save and load: Orange's state format is M4's, and the apps pin Orange only once it is in (status) |
 | `reset` | a power-on with the same disc; host inputs stay |
 
 ## 2. v1.9
@@ -71,12 +74,21 @@ No new types and no new status. `FbStatus`, `FbFile`, `FbDisplay`, `FbPadKind` a
 - **(a) The triggers.** The Dreamcast's L and R are analog and have no click. The core reads
   **travel = max(axis, full if the bit is set)**: axis 4 / bit 12 is L, axis 5 / bit 13 is R. A
   set bit with the axis at 0 (a trigger with no analog, a keyboard, an on-screen button) is full
-  travel. The apps send the bits they already send for the triggers (v1.3's L2/R2) and v1.7's
-  axes; no threshold is needed, since there is no click to derive.
+  travel. **The apps' rule** (Android's and iOS's comments; 2026-10-21): on a
+  controller with analog triggers the apps send axes 4 and 5 and **leave bits 12 and 13 clear**:
+  they never set a trigger's bit from its own axis (no 29491 threshold) and ignore the pad's own
+  L2/R2 key events, which many pads send part-way through the travel and would make the trigger
+  jump to full. The bits are only for digital triggers, keyboards and on-screen buttons. This is
+  Orange's rule; Peach's frozen v1.8 keeps its own bit-13 meaning.
 - **(b) One renderer in this draft, on the CPU.** orange-sw draws every frame: per 32x32 tile, on
   worker threads the core owns. They never call into the app and never touch the core's state
   outside the core's calls; **on Apple platforms they ask for QoS user-interactive** (Pear's and
-  Peach's rule); `destroy` joins them. The core stays single-threaded to the app and may move
+  Peach's rule; on Android they inherit the emulation thread's priority); `destroy` joins them.
+  **A fixed count** (Android's comment: a count from the machine lands tiles on little cores):
+  **2 workers on iOS and Android builds**, and on desktop `min(available_parallelism, 8)`; the
+  count never changes a picture. **A panic on a worker never aborts the process**: the worker
+  catches it, the core is poisoned, and the next call returns `FB_ERR_PANIC` (or zero), as a
+  panic at the boundary does. The core stays single-threaded to the app and may move
   between threads between calls, never used from two at once. The wgpu renderer (M3) comes with
   a later revision (below), on v1.7's shapes.
 - **(c) A set, for `set_disc`** (Resident Evil Code: Veronica's two discs), Peach's rule (g) on
@@ -88,20 +100,28 @@ No new types and no new status. `FbStatus`, `FbFile`, `FbDisplay`, `FbPadKind` a
 - **(e) No JIT on mobile** (v1.5/v1.6 rule (e)): the interpreter on both apps in this draft.
   The decision of 2026-10-18 allows a Cranelift JIT on Android only if M6 shows the cached
   interpreter misses the gate; that would be a later revision on v1.7's `set_jit` shape. Phone
-  rows that miss full speed are documented "runs slow".
+  rows that miss full speed are documented "runs slow". (Android's data point: Cranelift code ran
+  on the Pixel 10 Pro and the AVD with W^X dual mappings on the wgpu-probe branch, so the memory
+  side is proven if M6 needs it.)
 - **Not in this draft** (each a later revision of this document, before or after the freeze as
   decided):
-  - **States** (M4): Orange's own format, without the disc or the VMUs; then v1.0 test 4.
+  - **States** (M4): Orange's own format, without the disc, the VMUs or the flash; then v1.0
+    test 4. With the clock in, the apps call `set_rtc` after every `state_load`, as for Peach.
   - **The VMU** (M4): `card_*` with slot = port, each controller's first VMU, its image size
     from an allowed source at M4; the LCD and the clock are later still. No VMU minigames
     (out of scope).
-  - **The flash** (M4): the console's settings, one per console (Mango's and Peach's "one per
-    console" `sram_*`), our synthesized layout only; never a dumped flash.
+  - **The flash** (M4): the console's settings, one per console, **Peach's `internal.bup`
+    shape** (Android's comment, so its ConsoleSave carries over): `sram_*`, an exact size,
+    `FB_ERR_ARG` for another length, `FB_ERR_SAVE` after the first field, the apps' `.bak`
+    beside it; our synthesized layout only, never a dumped flash.
   - **Rumble** (M4): v1.3 `rumble` for the Puru Puru pack.
   - **The clock** (`set_rtc`, Peach's contract) when the RTC is modelled from an allowed source.
   - **The region** (Peach's `set_region` shape) with the flash.
-  - **The GPU renderer and its scale** (M3): v1.7 items 1's calls under `fb_orange_`, the
-    framebuffer then one field late (v1.7 rule (b)'s readback).
+  - **The GPU renderer and its scale** (M3): v1.7 item 1's calls under `fb_orange_`, the
+    framebuffer then one field late (v1.7 rule (b)'s readback). **That revision takes Mango's
+    blocker-A resolution word for word** (on iOS's comment): a background
+    `state_save` and the framebuffer never need the GPU, and a denied submission is never a
+    device loss. The exact wording is copied from Mango's frozen text into that revision.
   - The modem, broadband, keyboard, mouse, light gun, fishing rod, microphone: none.
 
 ### Tests
@@ -151,6 +171,27 @@ The rulings (2026-10-21); the apps may still comment:
 - Orange's own CHD reader applies DISC-PROBE.md's caps from the header before decoding (a map of
   at most 16 MB, at most 4.5 M hunks, a hunk of at most 1 MB) and returns `FB_ERR_IO` past them.
 
+## Sheets (for the apps' "is this folder complete" check)
+
+Android asked for the grammar the core accepts, so the apps can mirror it (as they mirror cue
+FILE lines). Both sheets are read the same way first: at most 64 KiB; a UTF-8 BOM is skipped;
+**every other byte must be printable ASCII, tab, CR or LF** (a sheet with any other byte is not a
+sheet, so a non-ASCII file name is not accepted); lines end in LF or CRLF; leading and trailing
+blanks and empty lines are ignored. Words are split on blanks; a double-quoted word may hold
+blanks (`"track 03.bin"`), quotes are not part of the name. **A file a sheet names is matched
+against `files[1..count]` by its base name** (any `/` or `\` directories dropped), ASCII
+case-insensitive; one not given is `FB_ERR_IO`.
+
+- **`.gdi`:** the first non-empty line is a decimal number alone: the track count. Then one line per
+  track, six words: `number lba type sector_size file offset`, all decimal but the file; type `4`
+  is data and `0` audio (any other is not a disc); sector size `2352` or `2048`; extra words after
+  the sixth are ignored. The number of track lines must equal the count. (Observed format; the
+  same parser as the desktop's, `orange-core` `disc/gdi.rs`.)
+- **`.cue`:** a text with a line starting `FILE`. Redump's GD-ROM layout, keywords in upper case:
+  `FILE "name" BINARY`, `TRACK nn MODE1/2352|MODE1/2048|AUDIO`, `INDEX 01 mm:ss:ff`, with the
+  `REM HIGH-DENSITY AREA` comment placing the boot track (the probe's rules above; `orange-core`
+  `disc/cue.rs`). Other lines are ignored.
+
 ## The disc probe
 
 Orange's row in basket's [DISC-PROBE.md](../../basket/docs/DISC-PROBE.md): a Dreamcast disc is
@@ -198,7 +239,7 @@ or past the caps). Each is `FB_ERR_IO`. Anything that reads fine but doesn't mat
 
 **The library fields** (IP.BIN's meta information, Comstedt's ip0000.bin.html):
 
-- `game_id`: ASCII `[a-z0-9-]`, at most 32 bytes, stable across runs and devices: IP.BIN's product
+- `game_id`: ASCII `[a-z0-9_-]` (the others' alphabet; Orange's rule produces no `_`), at most 32 bytes, stable across runs and devices: IP.BIN's product
   number (offset 40h, 10 bytes), lower case, every other character as `-`, runs folded, ends
   trimmed (Peach's v1.8 rule (a)). An empty product number: `dc-<FNV-1a 64 of IP.BIN's 256-byte
   header, 16 hex>` (19 bytes). One id for every disc of a game where IP.BIN gives them one product
