@@ -49,7 +49,7 @@ pub struct Pad {
     /// `BUTTON_*` held, 1 = pressed.
     pub buttons: u16,
     /// The analogue controls, 0-255 (controller.html's fields): the right and left triggers and the
-    /// stick's X and Y. **Rest values are ours** (the page gives none): triggers 0, stick 128.
+    /// stick's X and Y. **Rest values are ours, provisional** (the page gives none): triggers 0, stick 128.
     pub rtrigger: u8,
     pub ltrigger: u8,
     pub joyx: u8,
