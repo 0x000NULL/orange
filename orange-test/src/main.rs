@@ -25,6 +25,7 @@ fn main() -> ExitCode {
     let mut watch_w = false;
     let mut peeks: Vec<u32> = Vec::new();
     let mut find_words: Vec<u32> = Vec::new();
+    let mut event_log: Option<(u64, u64)> = None;
     let mut aram_reads = false;
     let mut arm_watch: Option<(u32, u32)> = None;
     let mut arm_disasm: Option<(u32, u32)> = None;
@@ -102,6 +103,15 @@ fn main() -> ExitCode {
             "--find-word" => match args.next().and_then(|v| u32::from_str_radix(&v, 16).ok()) {
                 Some(a) => find_words.push(a),
                 None => return usage("--find-word needs a hex address"),
+            },
+            // FROM-TO (decimal fields) -> every Holly raise/ack and PVR register write in those
+            // fields, in order (diagnostics)
+            "--event-log" => match args.next().and_then(|v| {
+                let (a, b) = v.split_once('-')?;
+                Some((a.parse().ok()?, b.parse().ok()?))
+            }) {
+                Some(w) => event_log = Some(w),
+                None => return usage("--event-log needs FROM-TO (fields)"),
             },
             "--aram-reads" => aram_reads = true,
             // orange-sw's texture sampling, off by default until the encoding is settled
@@ -284,6 +294,10 @@ fn main() -> ExitCode {
         dc.bus.watch_writes_only = watch_w;
         dc.bus.access_log.get_or_insert_with(Default::default);
     }
+    if let Some(w) = event_log {
+        dc.bus.holly.log = Some(Vec::new());
+        dc.bus.holly.log_window = w;
+    }
     if regs {
         dc.bus.access_log = Some(Default::default());
     }
@@ -447,6 +461,11 @@ fn main() -> ExitCode {
         for (a, e) in log {
             let v = |x: Option<u32>| x.map_or("-".to_string(), |v| format!("{v:08X}"));
             eprintln!("reg {a:08X} r {} w {} first {} last {}", e.reads, e.writes, v(e.first_write), v(e.last_write));
+        }
+    }
+    if let Some(log) = &dc.bus.holly.log {
+        for (f, e) in log {
+            eprintln!("event f{f} {e}");
         }
     }
     for &a in &find_words {

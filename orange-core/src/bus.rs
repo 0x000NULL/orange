@@ -316,6 +316,9 @@ impl Machine {
             }
             0x005F_8000..=0x005F_9FFF => {
                 self.log_access(a, Some(v));
+                if self.holly.log.is_some() && a < 0x005F_9000 {
+                    self.holly.note(format!("pvr write {a:08X} = {v:08X}"));
+                }
                 self.pvr.set_reg(a & !3, v);
                 if a & !3 == pvr::STARTRENDER {
                     // the render is queued for the renderer (Dreamcast::render_hook) and taken as
@@ -424,7 +427,14 @@ impl Machine {
         // with DE = 1, DMAOR.DME = 1 and TE, NMIF, AE = 0; TE (CHCR bit 1) is set once DMATCR's
         // count is done, with a DMTE interrupt if IE is set. Ours counts DMATCR in 32-byte units.
         let c = self.onchip.dmac.ch[2].clone();
-        if c.chcr & 3 != 1 || self.onchip.dmac.dmaor & 7 != 1 {
+        let taken = c.chcr & 3 == 1 && self.onchip.dmac.dmaor & 7 == 1;
+        if self.holly.log.is_some() {
+            let (sar, tcr, chcr, or) = (c.sar, c.dmatcr, c.chcr, self.onchip.dmac.dmaor);
+            self.holly.note(format!(
+                "ch2 start dst {dst:08X} len {len:X} sar2 {sar:08X} dmatcr2 {tcr:X} chcr2 {chcr:08X} dmaor {or:04X} taken {taken}"
+            ));
+        }
+        if !taken {
             return;
         }
         let units = (len / 32).min(if c.dmatcr == 0 { 1 << 24 } else { c.dmatcr });

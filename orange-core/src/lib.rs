@@ -127,6 +127,7 @@ impl Dreamcast {
         let mut events = [(at(ev & 0x3FF), holly::IST_RASTER_BOTTOM), (at(ev >> 16 & 0x3FF), holly::IST_RASTER_TOP)];
         events.sort_by_key(|e| e.0);
         let mut next_ev = 0;
+        self.bus.holly.log_field = self.field;
         while self.cpu.cycles < end {
             self.bus.onchip.now = self.cpu.cycles;
             if self.bus.watch.is_some() {

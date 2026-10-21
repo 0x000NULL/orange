@@ -49,6 +49,11 @@ pub struct Holly {
     /// Per bit of 005F6900h: times raised, and times a write cleared it while set (diagnostics).
     pub raised: [u64; 32],
     pub acked: [u64; 32],
+    /// The event log (diagnostics, `--event-log`): (field, event) for fields in `log_window`.
+    pub log: Option<Vec<(u64, String)>>,
+    pub log_window: (u64, u64),
+    /// The current field, for the log.
+    pub log_field: u64,
 }
 
 impl Holly {
@@ -75,6 +80,9 @@ impl Holly {
                         self.acked[b] += 1;
                     }
                 }
+                if v & self.status[0] != 0 {
+                    self.note(format!("ack {:08X}", v & self.status[0]));
+                }
             }
             self.status[r] &= !v;
             return;
@@ -92,7 +100,21 @@ impl Holly {
         (g.min(2), (r < 3).then_some(r))
     }
 
+    /// Logs an event when the log is on and the field is in its window.
+    pub fn note(&mut self, e: String) {
+        let (f, (lo, hi)) = (self.log_field, self.log_window);
+        if let Some(log) = self.log.as_mut()
+            && (lo..=hi).contains(&f)
+            && log.len() < 100_000
+        {
+            log.push((f, e));
+        }
+    }
+
     pub fn raise(&mut self, bits: u32) {
+        if self.log.is_some() {
+            self.note(format!("raise {bits:08X}"));
+        }
         for b in 0..32 {
             if bits & 1 << b != 0 {
                 self.raised[b] += 1;
