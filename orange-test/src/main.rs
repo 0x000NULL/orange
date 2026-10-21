@@ -24,7 +24,6 @@ fn main() -> ExitCode {
     let mut watch_skip = 0u64;
     let mut watch_w = false;
     let mut peeks: Vec<u32> = Vec::new();
-    let mut find_words: Vec<u32> = Vec::new();
     let mut event_log: Option<(u64, u64)> = None;
     let mut aram_reads = false;
     let mut arm_watch: Option<(u32, u32)> = None;
@@ -97,12 +96,6 @@ fn main() -> ExitCode {
             "--peek" => match args.next().and_then(|v| u32::from_str_radix(&v, 16).ok()) {
                 Some(a) => peeks.push(a),
                 None => return usage("--peek needs a hex address"),
-            },
-            // HEX -> at the end, every aligned system-RAM word holding that address in any area
-            // (the low 29 bits match: P0/P1/P2), i.e. its literal-pool references (diagnostics)
-            "--find-word" => match args.next().and_then(|v| u32::from_str_radix(&v, 16).ok()) {
-                Some(a) => find_words.push(a),
-                None => return usage("--find-word needs a hex address"),
             },
             // FROM-TO (decimal fields) -> every Holly raise/ack and PVR register write in those
             // fields, in order (diagnostics)
@@ -467,29 +460,6 @@ fn main() -> ExitCode {
         for (f, e) in log {
             eprintln!("event f{f} {e}");
         }
-    }
-    for &a in &find_words {
-        let ram = &dc.bus.ram;
-        let hits: Vec<usize> = (0..ram.len() / 4)
-            .filter(|&i| {
-                let w = u32::from_le_bytes(ram[4 * i..4 * i + 4].try_into().unwrap());
-                w & 0x1FFF_FFFF == a & 0x1FFF_FFFF && matches!(w >> 29, 0 | 4 | 5)
-            })
-            .map(|i| 4 * i)
-            .collect();
-        for &h in &hits {
-            // the mov.l @(disp,PC),Rn (Dndd) that load it: target = (pc & ~3) + 4 + disp x 4
-            let loads: Vec<String> = (h.saturating_sub(1024)..h)
-                .step_by(2)
-                .filter(|&pc| {
-                    let op = u16::from_le_bytes([ram[pc], ram[pc + 1]]);
-                    op >> 12 == 0xD && (pc & !3) + 4 + 4 * (op & 0xFF) as usize == h
-                })
-                .map(|pc| format!("{:08X}", 0x0C00_0000 + pc as u32))
-                .collect();
-            eprintln!("find-word {a:08X}: pool {:08X} loaded by {}", 0x0C00_0000 + h as u32, loads.join(" "));
-        }
-        eprintln!("find-word {a:08X}: {} pool hits", hits.len());
     }
     for &a in &peeks {
         eprintln!("peek {a:08X} at the end: {:08X}", dc.bus.peek32(a));
