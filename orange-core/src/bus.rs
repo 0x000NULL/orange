@@ -540,6 +540,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_watch_hits_at_the_access_after_the_skipped_ones() {
+        // `--watch LO-HI@N[:w]`: the hit is the (N+1)-th access in the range (writes only with
+        // `:w`, reads skipped and never counted); later accesses leave the hit as it was
+        for (writes_only, want) in [(true, (0x0C05_D774, Some(3))), (false, (0x0C05_D774, Some(2)))] {
+            let mut m = Machine::new();
+            m.watch = Some((0x0C05_D774, 0x0C05_D777));
+            m.watch_writes_only = writes_only;
+            m.watch_skip = 2;
+            m.write32(0x8C05_D774, 1);
+            m.read32(0x8C05_D774);
+            m.write32(0x8C05_D770, 9); // outside the range
+            m.write32(0xAC05_D774, 2);
+            m.read32(0x0C05_D774);
+            m.write32(0x8C05_D774, 3);
+            m.write32(0x8C05_D774, 4);
+            assert_eq!(m.watch_hit, Some(want), "writes only: {writes_only}");
+            assert_eq!(m.watch_writes.len(), 4, "every write in the range is logged");
+        }
+    }
+
+    #[test]
     fn a_g2_channel_0_transfer_copies_and_raises_bit_15() {
         // as Soulcalibur does it (observed): addresses, length (bit 31 set), mode, enable, start
         let mut m = Machine::new();
