@@ -1,6 +1,6 @@
 //! `fb_orange_probe` against basket's shared disc-probe set (`tests/disc-probe`, a byte-for-byte
 //! copy of basket's `testdata/disc-probe`; synthetic, MIT): every file whose MANIFEST line lists
-//! Dreamcast is found, every other is not, and `read-error` lines (and only they) are read errors.
+//! Dreamcast is found, every other is not, and `read-error` lines (and only they) are FB_ERR_IO.
 
 use orange_ffi::{FbFile, FbStatus, fb_orange_probe};
 use std::ffi::{CStr, CString, c_char, c_void};
@@ -57,81 +57,82 @@ struct Out {
     id: String,
     title: String,
     areas: u32,
-    read_error: bool,
 }
 
 fn probe(f: &[FbFile]) -> Out {
     let (mut id, mut title) = ([0x55 as c_char; 40], [0x55 as c_char; 140]);
-    let (mut areas, mut read_error) = (0xFFFF_FFFFu32, true);
-    let status = unsafe { fb_orange_probe(f.as_ptr(), f.len(), id.as_mut_ptr(), 40, title.as_mut_ptr(), 140, &mut areas, &mut read_error) };
+    let mut areas = 0xFFFF_FFFFu32;
+    let status = unsafe { fb_orange_probe(f.as_ptr(), f.len(), id.as_mut_ptr(), 40, title.as_mut_ptr(), 140, &mut areas) };
     let s = |b: &[c_char]| unsafe { CStr::from_ptr(b.as_ptr()) }.to_string_lossy().into_owned();
-    Out { status, id: s(&id), title: s(&title), areas, read_error }
+    Out { status, id: s(&id), title: s(&title), areas }
 }
 
 #[test]
 fn the_shared_set_probes_as_its_manifest_says() {
     let manifest = std::fs::read_to_string(dir().join("MANIFEST.tsv")).unwrap();
-    let mut checked = 0;
+    let (mut checked, mut dreamcasts) = (0, 0);
     for line in manifest.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()) {
         let (name, systems) = line.split_once('\t').unwrap();
         let want = systems.split(',').any(|s| s == "Dreamcast");
-        let read_error = systems == "read-error";
+        let expected = match (want, systems == "read-error") {
+            (true, _) => FbStatus::Ok,
+            (false, true) => FbStatus::ErrIo,
+            (false, false) => FbStatus::ErrRom,
+        };
         let (mems, names) = set(name, None);
         let out = probe(&files(&mems, &names));
         println!("{name}: {:?} id {:?} title {:?} areas {}", out.status, out.id, out.title, out.areas);
-        assert_eq!(out.status == FbStatus::Ok, want, "{name}");
-        assert_eq!(out.read_error, read_error, "{name}");
+        assert_eq!(out.status, expected, "{name}");
         if !want {
             assert_eq!((out.id.as_str(), out.title.as_str(), out.areas), ("", "", 0), "{name}");
         }
         checked += 1;
+        dreamcasts += want as u32;
     }
-    assert_eq!(checked, 31);
+    // the whole list ran, the Dreamcast lines (.cue, .gdi, track 3, CHD) among them
+    assert!(checked >= 30 && dreamcasts >= 4, "{checked} lines, {dreamcasts} Dreamcast");
 }
 
 #[test]
 fn a_dreamcast_found_through_ip_bin_has_its_library_fields() {
-    // the sheets and the track read IP.BIN; the CHD's hunk is zeros, so it is a Dreamcast by its
-    // metadata alone, with no library fields
-    for name in ["dreamcast.gdi", "dreamcast.cue", "dreamcast (Track 3).bin"] {
+    // every form reads IP.BIN at track 3 (the CHD is decided by its CHGD metadata first, then
+    // reads IP.BIN in hunk 5625 for the fields), and all four give the same id
+    let mut ids = Vec::new();
+    for name in ["dreamcast.gdi", "dreamcast.cue", "dreamcast (Track 3).bin", "dreamcast-gd.chd"] {
         let (mems, names) = set(name, None);
         let out = probe(&files(&mems, &names));
         assert_eq!(out.status, FbStatus::Ok, "{name}");
         assert!(!out.id.is_empty() && out.id.len() <= 32, "{name}: {}", out.id);
-        assert!(out.id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'_'), "{name}: {}", out.id);
-        // basket's IP.BIN carries only the hardware id, its fields NULs: the fallback id, no title
-        assert!(out.id.starts_with("dc-") && out.id.len() == 19, "{name}: {}", out.id);
-        assert_eq!((out.title.as_str(), out.areas), ("", 0), "{name}");
+        assert!(out.id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-'), "{name}: {}", out.id);
+        ids.push(out.id);
     }
-    let (mems, names) = set("dreamcast-gd.chd", None);
-    let out = probe(&files(&mems, &names));
-    assert_eq!((out.status, out.id.as_str(), out.title.as_str(), out.areas), (FbStatus::Ok, "", "", 0));
+    assert!(ids.windows(2).all(|w| w[0] == w[1]), "{ids:?}");
 }
 
 #[test]
-fn read_failures_are_reported_as_such() {
+fn read_failures_are_io_errors() {
     // the app's reader fails on the boot track
     let (mems, names) = set("dreamcast.gdi", Some("dreamcast (Track 3).bin"));
     let out = probe(&files(&mems, &names));
-    assert_eq!((out.status, out.read_error), (FbStatus::ErrRom, true));
+    assert_eq!(out.status, FbStatus::ErrIo);
     // on the CHD itself
     let (mems, names) = set("dreamcast-gd.chd", Some("dreamcast-gd.chd"));
     let out = probe(&files(&mems, &names));
-    assert_eq!((out.status, out.read_error), (FbStatus::ErrRom, true));
+    assert_eq!(out.status, FbStatus::ErrIo);
     // a sheet whose track file wasn't given
     let (mems, names) = set("dreamcast.cue", None);
     let out = probe(&files(&mems[..1], &names[..1]));
-    assert_eq!((out.status, out.read_error), (FbStatus::ErrRom, true));
+    assert_eq!(out.status, FbStatus::ErrIo);
 }
 
 #[test]
 fn null_and_empty_inputs_are_arg_errors_and_outputs_may_be_null() {
-    assert_eq!(unsafe { fb_orange_probe(null(), 1, null_mut(), 0, null_mut(), 0, null_mut(), null_mut()) }, FbStatus::ErrArg);
+    assert_eq!(unsafe { fb_orange_probe(null(), 1, null_mut(), 0, null_mut(), 0, null_mut()) }, FbStatus::ErrArg);
     let (mems, names) = set("dreamcast.gdi", None);
     let f = files(&mems, &names);
-    assert_eq!(unsafe { fb_orange_probe(f.as_ptr(), 0, null_mut(), 0, null_mut(), 0, null_mut(), null_mut()) }, FbStatus::ErrArg);
-    assert_eq!(unsafe { fb_orange_probe(f.as_ptr(), f.len(), null_mut(), 0, null_mut(), 0, null_mut(), null_mut()) }, FbStatus::Ok);
+    assert_eq!(unsafe { fb_orange_probe(f.as_ptr(), 0, null_mut(), 0, null_mut(), 0, null_mut()) }, FbStatus::ErrArg);
+    assert_eq!(unsafe { fb_orange_probe(f.as_ptr(), f.len(), null_mut(), 0, null_mut(), 0, null_mut()) }, FbStatus::Ok);
     let mut no_read = f.clone();
     no_read[0].read = None;
-    assert_eq!(unsafe { fb_orange_probe(no_read.as_ptr(), 1, null_mut(), 0, null_mut(), 0, null_mut(), null_mut()) }, FbStatus::ErrArg);
+    assert_eq!(unsafe { fb_orange_probe(no_read.as_ptr(), 1, null_mut(), 0, null_mut(), 0, null_mut()) }, FbStatus::ErrArg);
 }

@@ -20,6 +20,8 @@ pub enum FbStatus {
     ErrState = 4,
     ErrSave = 5,
     ErrPanic = 6,
+    /// v1.8: the disc couldn't be read (DISC-PROBE.md rule 5). Older cores never return it.
+    ErrIo = 7,
 }
 
 /// CORE-ABI v1.3 `FbFile`: one file of a disc image, read through the app's callback.
@@ -201,20 +203,16 @@ fn probe_inner(files: &Files) -> Option<Probe> {
         return ip_bin(&mut disc).map(fields);
     }
     // a single track or image: its first sector, cooked or raw. Raw when it has the sync
-    // pattern (the user data where the mode byte says), or when its size is whole 2352-byte
-    // frames and not whole 2048-byte sectors (at 16: basket's raw tracks carry no header)
+    // pattern, the user data where the mode byte says; never by the file's size
     let mut sector = [0u8; RAW];
     let n = read_at(&mut files.reader(0), 0, &mut sector)?;
     const SYNC: [u8; 12] = [0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0];
-    let size = first.size;
     let data = if n == RAW && sector[..12] == SYNC {
         match sector[15] {
             1 => &sector[16..16 + SECTOR],
             2 => &sector[24..24 + SECTOR],
             _ => return None,
         }
-    } else if n == RAW && size.is_multiple_of(RAW as u64) && !size.is_multiple_of(SECTOR as u64) {
-        &sector[16..16 + SECTOR]
     } else {
         &sector[..n.min(SECTOR)]
     };
@@ -303,9 +301,10 @@ unsafe fn put_str(s: &str, out: *mut c_char, cap: usize) -> usize {
 /// Core-less, for the library and the importers (docs/ffi-v1.9.md, "The disc probe"). `files[0]` is a
 /// `.gdi`, a `.cue` (the other files are its tracks, by name), a `.chd`, or a single track or
 /// image; told by content. FB_OK for a Dreamcast disc, with `game_id`, `title` (snprintf style)
-/// and `areas`; FB_ERR_ROM otherwise, with `*read_error` true when the reason was a failed read,
-/// a track file not given or a CHD that can't be opened; FB_ERR_ARG for NULL files. `id`, `title` may be NULL when their cap
-/// is 0; `areas` and `read_error` may be NULL. Every read happens inside the call.
+/// and `areas`; FB_ERR_IO (v1.8) when it couldn't be read (a failed read, a track file not given,
+/// a CHD that can't be opened); FB_ERR_ROM for anything else; FB_ERR_ARG for NULL files. `id`,
+/// `title` may be NULL when their cap is 0; `areas` may be NULL. Every read happens inside the
+/// call.
 ///
 /// # Safety
 /// `files` points to `count` valid `FbFile`s whose `read` callbacks may be called during the
@@ -319,15 +318,9 @@ pub unsafe extern "C" fn fb_orange_probe(
     title: *mut c_char,
     title_cap: usize,
     areas: *mut u32,
-    read_error: *mut bool,
 ) -> FbStatus {
     let Some(files) = (unsafe { Files::new(files, count) }) else { return FbStatus::ErrArg };
     let found = catch_unwind(AssertUnwindSafe(|| probe(&files))).unwrap_or(Err(NotFound::NotDreamcast));
-    unsafe {
-        if let Some(r) = read_error.as_mut() {
-            *r = found == Err(NotFound::ReadError);
-        }
-    }
     match found {
         Ok(p) => {
             unsafe {
@@ -339,7 +332,7 @@ pub unsafe extern "C" fn fb_orange_probe(
             }
             FbStatus::Ok
         }
-        Err(_) => {
+        Err(why) => {
             unsafe {
                 put_str("", id, id_cap);
                 put_str("", title, title_cap);
@@ -347,7 +340,7 @@ pub unsafe extern "C" fn fb_orange_probe(
                     *a = 0;
                 }
             }
-            FbStatus::ErrRom
+            if why == NotFound::ReadError { FbStatus::ErrIo } else { FbStatus::ErrRom }
         }
     }
 }

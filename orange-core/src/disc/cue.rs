@@ -21,30 +21,14 @@ pub fn open(path: &Path) -> io::Result<Disc> {
 }
 
 /// A `.cue`'s text, its track files opened by name through `open` (`path` names it in errors).
-/// Without area comments, track 3 starts the high-density area (a GD-ROM's boot track; the rule
-/// basket's DISC-PROBE.md states for Redump sheets). A file's first track without an INDEX 01
-/// starts at the file's start (basket's shared probe sheets have none).
 pub fn parse(text: &str, path: &Path, open: &mut Opener) -> io::Result<Disc> {
-    let mut areas_marked = false;
-    // No TRACK yet in the current FILE.
-    let mut fresh_file = false;
     // Where the next file starts on the disc.
     let mut area_next = 0u32;
     let mut file: Option<String> = None;
     let mut file_start = 0u32;
-    // The track being read: number, mode (audio, frame bytes), first in its file.
-    let mut cur: Option<(u32, bool, u64, bool)> = None;
+    // The track being read: number, mode (audio, frame bytes), INDEX 01.
+    let mut cur: Option<(u32, bool, u64)> = None;
     let mut tracks: Vec<Track> = Vec::new();
-    // Places a track at frame `at` of the current file; returns where the next file starts.
-    let mut place = |tracks: &mut Vec<Track>, file: &Option<String>, file_start: u32, (number, audio, fb): (u32, bool, u64), at: u32| {
-        let name = file.clone().ok_or_else(|| bad(path, "TRACK before FILE"))?;
-        let (f, len) = open(&name)?;
-        let (src, frames_in_file) = FileTrack::new(f, len, &name, at as u64 * fb, fb, audio)?;
-        tracks.push(Track { number, lba: file_start + at, frames: frames_in_file, audio, src: Box::new(src) });
-        io::Result::Ok(file_start + at + frames_in_file)
-    };
-    // A track still waiting for its INDEX 01 when the next FILE or TRACK (or the end) comes.
-    let unindexed = |number: u32| bad(path, format!("track {number} has no INDEX 01"));
     for line in text.lines() {
         let w = words(line);
         let Some(head) = w.first().map(|s| s.to_ascii_uppercase()) else { continue };
@@ -54,18 +38,10 @@ pub fn parse(text: &str, path: &Path, open: &mut Opener) -> io::Result<Disc> {
                 if rest.contains("HIGH-DENSITY") {
                     area_next = area_next.max(HD_LBA);
                 }
-                areas_marked |= rest.contains("DENSITY AREA");
             }
             "FILE" => {
-                if let Some((number, audio, fb, first)) = cur.take() {
-                    if !first {
-                        return Err(unindexed(number));
-                    }
-                    area_next = place(&mut tracks, &file, file_start, (number, audio, fb), 0)?;
-                }
                 file = Some(w.get(1).cloned().ok_or_else(|| bad(path, "FILE without a name"))?);
                 file_start = area_next;
-                fresh_file = true;
             }
             "TRACK" => {
                 let number = w.get(1).and_then(|n| n.parse().ok()).ok_or_else(|| bad(path, line))?;
@@ -76,33 +52,19 @@ pub fn parse(text: &str, path: &Path, open: &mut Opener) -> io::Result<Disc> {
                     "MODE1/2048" => (false, SECTOR as u64),
                     m => return Err(bad(path, format!("track {number} mode {m}"))),
                 };
-                if let Some((n, a, f, first)) = cur.take() {
-                    if !first {
-                        return Err(unindexed(n));
-                    }
-                    area_next = place(&mut tracks, &file, file_start, (n, a, f), 0)?;
-                }
-                // only when track 3 starts its own file: in one file for every track, the INDEX
-                // positions are the layout
-                if number == 3 && !areas_marked && fresh_file {
-                    file_start = file_start.max(HD_LBA);
-                }
-                cur = Some((number, audio, fb, fresh_file));
-                fresh_file = false;
+                cur = Some((number, audio, fb));
             }
             "INDEX" if w.get(1).map(String::as_str) == Some("01") => {
-                let (number, audio, fb, _) = cur.take().ok_or_else(|| bad(path, "INDEX before TRACK"))?;
+                let (number, audio, fb) = cur.take().ok_or_else(|| bad(path, "INDEX before TRACK"))?;
                 let at = w.get(2).and_then(|s| msf(s)).ok_or_else(|| bad(path, line))?;
-                area_next = place(&mut tracks, &file, file_start, (number, audio, fb), at)?;
+                let name = file.clone().ok_or_else(|| bad(path, "TRACK before FILE"))?;
+                let (file, len) = open(&name)?;
+                let (src, frames_in_file) = FileTrack::new(file, len, &name, at as u64 * fb, fb, audio)?;
+                tracks.push(Track { number, lba: file_start + at, frames: frames_in_file, audio, src: Box::new(src) });
+                area_next = file_start + at + frames_in_file;
             }
             _ => {}
         }
-    }
-    if let Some((number, audio, fb, first)) = cur.take() {
-        if !first {
-            return Err(unindexed(number));
-        }
-        place(&mut tracks, &file, file_start, (number, audio, fb), 0)?;
     }
     if tracks.is_empty() {
         return Err(bad(path, "no tracks"));
