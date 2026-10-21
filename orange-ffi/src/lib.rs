@@ -606,6 +606,17 @@ pub unsafe extern "C" fn fb_orange_buffer_free(ptr: *mut u8, len: usize) {
     }
 }
 
+/// The clock, set to local time (the contract of fb_gba_set_rtc, fb_durian_set_rtc and
+/// fb_peach_set_rtc: after create and after every state_load). **Accepted and stored, not yet
+/// visible to the machine**: no allowed source yet gives the Dreamcast's real-time clock.
+///
+/// # Safety
+/// `core` is NULL or a live core.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_set_rtc(core: *mut FbCore, local_unix_secs: i64) {
+    machine::with(core, (), |c| c.rtc = Some(local_unix_secs))
+}
+
 /// v1.3: FB_PAD_NONE unplugs; any other kind plugs in the standard controller.
 ///
 /// # Safety

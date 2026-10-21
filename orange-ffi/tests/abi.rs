@@ -104,6 +104,7 @@ fn every_call_takes_a_null_core() {
         assert_eq!(fb_orange_audio_read(n, buf.as_mut_ptr(), 4), 0);
         fb_orange_set_input(n, 0, 0xFFFF);
         fb_orange_set_pad(n, 0, 1);
+        fb_orange_set_rtc(n, 0);
         fb_orange_set_axes(n, 0, [0i16; 6].as_ptr(), 6);
         assert!(!fb_orange_pad_analog(n, 0));
         assert_eq!(fb_orange_sram_size(n), 0);

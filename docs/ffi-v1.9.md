@@ -15,8 +15,8 @@ Orange (Sega Dreamcast, No. 12, `fb_orange_`) on fruit-basket-ios `docs/CORE-ABI
 Mango's v1.7 (`..\mangosteen\docs\ffi-v1.7.md`) and Peach's v1.8 (`..\peach\docs\ffi-v1.8.md`,
 frozen). **v1.9 reuses what they define and redefines none of it:** v1.0 and v1.1 whole; of v1.3
 the disc and pad calls; of v1.7 only `set_axes`' axis numbering (axes 4 and 5 the triggers, item
-2), as v1.8 takes it; of v1.8 only `FB_ERR_IO`. What is new is three core-specific calls:
-`probe` (built), `game_id` and `title`.
+2), as v1.8 takes it; of v1.8 only `FB_ERR_IO`. What is new is four core-specific calls:
+`probe` (built), `game_id`, `title` and `set_rtc` (Peach's contract).
 
 This step (M7, scoped 2026-10-21) is create, frames, input and audio on
 our own MIT programs. **The VMU, states, rumble, the flash (console settings), the clock and the
@@ -62,6 +62,13 @@ draft), and of v1.8: `FB_ERR_IO`.
 // ASCII becomes U+FFFD, Peach's rule).
 size_t   fb_orange_game_id(const FbCore* core, char* out, size_t cap);
 size_t   fb_orange_title(const FbCore* core, char* out, size_t cap);
+
+// The clock, set to local time: the contract of fb_gba_set_rtc, fb_durian_set_rtc and
+// fb_peach_set_rtc (after create and after every state_load). Accepted and stored, but not yet
+// visible to the machine: no allowed source yet says where the Dreamcast's real-time clock is or
+// how it reads (CLEAN-ROOM, the clock look of 2026-10-21; COMPAT says so). The apps call it anyway,
+// so nothing changes for them when the clock arrives.
+void     fb_orange_set_rtc(FbCore* core, int64_t local_unix_secs);
 
 // fb_orange_probe: below, unchanged.
 ```
@@ -117,7 +124,8 @@ No new types and no new status. `FbStatus`, `FbFile`, `FbDisplay`, `FbPadKind` a
     (out of scope).
   - **The flash: in** (M4, 2026-10-21, on `m7-ffi`; part 1's `sram_*` row).
   - **Rumble** (M4): v1.3 `rumble` for the Puru Puru pack.
-  - **The clock** (`set_rtc`, Peach's contract) when the RTC is modelled from an allowed source.
+  - **The clock:** `set_rtc` is in the additions, accepted and stored; it reaches the machine
+    when an allowed source gives the real-time clock (the one-page look found none).
   - **The region: deferred** (2026-10-21). The console's region would live in the
     flash's settings, and no source we hold gives that layout; the disc's areas drive what is
     needed now. `set_region` (Peach's shape) comes only with a source for the settings layout.

@@ -87,6 +87,9 @@ pub struct Core {
     audio: f64,
     /// A field has run since create or reset: the flash can no longer be restored.
     started: bool,
+    /// `set_rtc`'s local time, kept for when the clock is modelled (no allowed source yet says
+    /// where the Dreamcast's real-time clock is or how it reads: CLEAN-ROOM, the clock look).
+    pub rtc: Option<i64>,
     pub poisoned: bool,
 }
 
@@ -190,6 +193,7 @@ impl Core {
             size: (MAX_W as u32, MAX_H as u32),
             audio: 0.0,
             started: false,
+            rtc: None,
             poisoned: false,
         };
         core.picture();
