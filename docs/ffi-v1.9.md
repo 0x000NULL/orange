@@ -1,9 +1,11 @@
 # Orange's C ABI for the apps, CORE-ABI v1.9 (`orange-ffi`, prefix `fb_orange_`)
 
 Status: **draft**, M7. CORE-ABI **v1.9** (2026-10-21; Peach's v1.8 came first).
-The disc probe (below) is approved and built. **Parts 1 and 2 are a DRAFT of 2026-10-21 for the
-review first, then the iOS and Android apps; nothing in `orange-ffi` beyond the probe
-is written until they agree.** Types are CORE-ABI's: `FbFile` (v1.3) and `FbStatus`, with v1.8's
+The disc probe (below) is approved and built. **Parts 1 and 2 are a DRAFT of 2026-10-21, reviewed
+(2026-10-21), sent to the iOS and Android apps for early comment, not for
+freeze.** It freezes only once M4's states, VMU and flash and the clock and region are in, so one
+revision carries everything. Until then it is implemented on the branch
+`m7-ffi`, gated on hello, cputest and fbtest, and stays a branch. Types are CORE-ABI's: `FbFile` (v1.3) and `FbStatus`, with v1.8's
 `FB_ERR_IO` (7: the disc couldn't be read).
 
 Orange (Sega Dreamcast, No. 12, `fb_orange_`) on fruit-basket-ios `docs/CORE-ABI.md` (v1.6),
@@ -131,14 +133,18 @@ each with a `.sha256`. fbcore adds it in `rust/fbcore/tests/golden.rs`, mirrored
 
 ### Open questions for the review
 
+The rulings (2026-10-21); the apps may still comment:
 1. **`create` refuses everything** (Peach's precedent): the v1.0 test 2 goes through
-   `create_disc`.
+   `create_disc`. **Yes.**
 2. **The face buttons by position** (Dreamcast A south = the ABI's B, and so on), not by label.
-3. **The triggers on bits 12/13 and axes 4/5, the bumpers ignored**; or the bumpers as digital
-   triggers too (bits 8/9 = full L/R)?
-4. **States, the VMU, the flash and rumble wait for M4.** Is this draft frozen as it stands (the
-   apps pin Orange without saves, hidden), or does the freeze wait for M4's additions?
-5. **The golden is a new program, `fbtest`**, not hello.
+   **Yes.**
+3. **The bumpers (bits 8/9) are ignored**: a Dreamcast pad has none, and no mapping is invented.
+   The triggers are bits 12/13 and axes 4/5 as rule (a) says (travel = max(axis, full if the
+   bit is set), consistent with v1.8's "a bit with the axis at 0 is full").
+4. **No freeze yet.** The draft goes to both apps for early comment; it freezes once M4's
+   states, VMU and flash and the clock and region are added.
+5. **The golden is a new program, `fbtest`**: MIT, a MANIFEST line, built with the pinned toolchain, its
+   contact sheet reviewed before the hash is pinned. **Yes.**
 
 ## Already settled for create_disc
 
