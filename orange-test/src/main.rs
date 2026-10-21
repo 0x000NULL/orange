@@ -35,6 +35,8 @@ fn main() -> ExitCode {
     let mut census_from = 0u32;
     let mut tex_rough: Vec<(u32, u32, u32, bool)> = Vec::new();
     let mut tex_words: Vec<(u32, u32, u32, bool)> = Vec::new();
+    let mut tex_layout: Vec<(u32, u32, u32, Option<[u32; 4]>)> = Vec::new();
+    let mut co_resident: Option<(u32, u32)> = None;
     let mut tex_b26: Vec<(u32, u32, u32, PathBuf)> = Vec::new();
     let mut tex_clut = false;
     let mut shot: Option<PathBuf> = None;
@@ -193,6 +195,35 @@ fn main() -> ExitCode {
                 Some(t) => tex_words.push(t),
                 None => return usage("--tex-words needs ADDR:WxH[:vq] (hex address in texture memory)"),
             },
+            // ADDR:WxH[:X0-X1,Y0-Y1] -> the bit-26 layout test, T0 against L1 over the whole
+            // texture or a texel region (CLEAN-ROOM, pre-registered 2026-10-21; counts only)
+            "--tex-layout" => match args.next().and_then(|v| {
+                let mut p = v.split(':');
+                let addr = u32::from_str_radix(p.next()?, 16).ok()?;
+                let (w, h) = p.next()?.split_once('x')?;
+                let region = match p.next() {
+                    None => None,
+                    Some(r) => {
+                        let (xs, ys) = r.split_once(',')?;
+                        let (x0, x1) = xs.split_once('-')?;
+                        let (y0, y1) = ys.split_once('-')?;
+                        Some([x0.parse().ok()?, x1.parse().ok()?, y0.parse().ok()?, y1.parse().ok()?])
+                    }
+                };
+                Some((addr, w.parse().ok()?, h.parse().ok()?, region))
+            }) {
+                Some(t) => tex_layout.push(t),
+                None => return usage("--tex-layout needs ADDR:WxH[:X0-X1,Y0-Y1] (hex address, texel region)"),
+            },
+            // A,B -> renders whose polygons draw both texture addresses (the bit-26 test's
+            // co-residency step; counts only)
+            "--co-resident" => match args.next().and_then(|v| {
+                let (a, b) = v.split_once(',')?;
+                Some((u32::from_str_radix(a, 16).ok()?, u32::from_str_radix(b, 16).ok()?))
+            }) {
+                Some(t) => co_resident = Some(t),
+                None => return usage("--co-resident needs A,B (hex texture addresses)"),
+            },
             // ADDR:WxH:OUT.png -> the bit-26 candidate layouts B1-B5, fixed before looking
             // (2026-10-20; commercial images: never committed)
             "--tex-b26" => match args.next().and_then(|v| {
@@ -313,7 +344,7 @@ fn main() -> ExitCode {
     dc.regs_at = regs_at.map(|pc| (pc, Vec::new()));
     // the texture-code census (counts only): textured polygons per word-3 code (bits 29-27), with
     // bit 30 and bit 26 counted beside them, over every render
-    let census = std::rc::Rc::new(std::cell::RefCell::new(TexCensus::default()));
+    let census = std::rc::Rc::new(std::cell::RefCell::new(TexCensus { pair: co_resident, ..Default::default() }));
     let c = census.clone();
     dc.render_hook = Some(Box::new(move |job, vram| {
         c.borrow_mut().add(job);
@@ -356,7 +387,7 @@ fn main() -> ExitCode {
     for n in 1..=frames {
         dc.bus.maple.pressed = presses.iter().filter(|(_, from, to)| (*from..=*to).contains(&n)).fold(0, |m, (b, _, _)| m | b);
         if n == census_from {
-            *census.borrow_mut() = TexCensus::default();
+            *census.borrow_mut() = TexCensus { pair: co_resident, ..Default::default() };
         }
         dc.run_field();
         if let Some(every) = timeline
@@ -565,6 +596,16 @@ fn main() -> ExitCode {
         let r = tex_roughness(&dc.bus.vram, addr, w, h, vq);
         eprintln!("tex-roughness {addr:06X} {w}x{h}{} {r}", if vq { " vq" } else { "" });
     }
+    for &(addr, w, h, region) in &tex_layout {
+        let n = distinct_words(&dc.bus.vram, addr, w, h, false);
+        let r = layout_verdict(&dc.bus.vram, addr, w, h, region);
+        let at = region.map_or(String::new(), |[x0, x1, y0, y1]| format!(" region {x0}-{x1},{y0}-{y1}"));
+        eprintln!("tex-layout {addr:06X} {w}x{h}{at}: distinct {n}{} | {r}", if n <= 2 { " (binary-like: void)" } else { "" });
+    }
+    if let Some((a, b)) = co_resident {
+        let c = census.borrow().pair_counts;
+        eprintln!("co-resident {a:06X} {b:06X}: renders drawing the first {} the second {} both {}", c[0], c[1], c[2]);
+    }
     for &(addr, w, h, vq) in &tex_words {
         let n = distinct_words(&dc.bus.vram, addr, w, h, vq);
         eprintln!("tex-words {addr:06X} {w}x{h}{}: distinct {n}{}", if vq { " vq" } else { "" }, if n <= 2 { " (binary-like)" } else { "" });
@@ -756,6 +797,9 @@ struct TexCensus {
     first: std::collections::BTreeMap<(u32, u32, u32, u32), Vec<[f32; 4]>>,
     /// The pvrtest TA census, rows T2-T7.
     ta: TaCensus,
+    /// `--co-resident A,B`: the pair, and renders drawing A, drawing B, and drawing both.
+    pair: Option<(u32, u32)>,
+    pair_counts: [u64; 3],
     /// The bit-26 census (2026-10-21, counts only): per distinct texture, the TSP word 2 values
     /// and word-3 bits 25-21 it was drawn with, and the u, v range its vertices use.
     detail: std::collections::BTreeMap<(u32, u32, u32, u32), TexDetail>,
@@ -934,6 +978,13 @@ impl TexCensus {
     fn add(&mut self, job: &orange_core::pvr::RenderJob) {
         self.jobs += 1;
         self.ta.add(job);
+        if let Some((a, b)) = self.pair {
+            let drawn = |x: u32| job.polys.iter().any(|p| p.textured && (p.words[3] & 0x1F_FFFF) << 3 == x);
+            let (da, db) = (drawn(a), drawn(b));
+            self.pair_counts[0] += da as u64;
+            self.pair_counts[1] += db as u64;
+            self.pair_counts[2] += (da && db) as u64;
+        }
         self.targets.insert((job.fb_w_sof1 & 0x007F_FFFF, (job.fb_w_linestride & 0x1FF) * 8, job.height));
         for p in &job.polys {
             *self.types.entry(p.words[0]).or_default() += 1;
@@ -1020,6 +1071,71 @@ fn tex_candidate_sheet(vram: &[u8], addr: u32, w: u32, h: u32) -> orange_core::p
 }
 
 /// The 16-bit texels of a twiddled texture (plain, or VQ: 2x2 blocks, 8-bit twiddled indices).
+/// The bit-26 layout test's measure (CLEAN-ROOM, pre-registered 2026-10-21): T0 (twiddled as
+/// squares along the longer side, today's reading) against L1 (scan order, rows of w texels), each
+/// decoded in 1555, 565 and 4444 and scored by the amended metric's formula over `region` (texel
+/// x0..x1, y0..y1, end exclusive; the whole texture when None). An encoding votes for the layout
+/// lower by the 1.5x margin (the higher above 0, neither decode degenerate); decisive only when
+/// all three vote alike. Counts only; no picture.
+fn layout_verdict(vram: &[u8], addr: u32, w: u32, h: u32, region: Option<[u32; 4]>) -> String {
+    use orange_sw::texture::{Encoding, Texture};
+    let len = vram.len();
+    let half = |at: usize| {
+        let b = |a: usize| vram[orange_core::pvr::vram64_to_32(a & (len - 1))] as u32;
+        b(at) | b(at + 1) << 8
+    };
+    let [x0, x1, y0, y1] = region.unwrap_or([0, w, 0, h]);
+    let (rw, rh) = ((x1 - x0) as usize, (y1 - y0) as usize);
+    let texels = |twiddled: bool| -> Vec<u32> {
+        let t = Texture { addr, width: w, height: h, encoding: Encoding::Rgb565, twiddled, vq: false };
+        (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).map(|(x, y)| half(addr as usize + 2 * t.index(x, y) as usize)).collect()
+    };
+    let (t0, l1) = (texels(true), texels(false));
+    let rough = |c: &[[f32; 4]]| {
+        let d = |i: usize, j: usize| (0..4).map(|k| (c[i][k] - c[j][k]).abs() as f64).sum::<f64>();
+        let (mut sum, mut n) = (0.0, 0u64);
+        for y in 0..rh {
+            for x in 0..rw {
+                let i = y * rw + x;
+                if x + 1 < rw {
+                    sum += d(i, i + 1);
+                    n += 1;
+                }
+                if y + 1 < rh {
+                    sum += d(i, i + rw);
+                    n += 1;
+                }
+            }
+        }
+        if n == 0 { 0.0 } else { sum / n as f64 }
+    };
+    let degenerate = |c: &[[f32; 4]]| c.iter().all(|p| p[..3] == c[0][..3]) && c.iter().any(|p| p[3] != c[0][3]);
+    let mut votes = Vec::new();
+    let mut parts = Vec::new();
+    for (name, e) in [("1555", Encoding::Argb1555), ("565", Encoding::Rgb565), ("4444", Encoding::Argb4444)] {
+        let a: Vec<[f32; 4]> = t0.iter().map(|&v| e.decode(v)).collect();
+        let b: Vec<[f32; 4]> = l1.iter().map(|&v| e.decode(v)).collect();
+        let (ra, rb) = (rough(&a), rough(&b));
+        let (da, db) = (degenerate(&a), degenerate(&b));
+        let vote = if da || db {
+            None
+        } else if rb > 0.0 && ra * 1.5 <= rb {
+            Some("T0")
+        } else if ra > 0.0 && rb * 1.5 <= ra {
+            Some("L1")
+        } else {
+            None
+        };
+        parts.push(format!("{name} T0 {ra:.4}{} L1 {rb:.4}{} -> {}", if da { " (d)" } else { "" }, if db { " (d)" } else { "" }, vote.unwrap_or("-")));
+        votes.push(vote);
+    }
+    let verdict = match votes[0] {
+        Some(v) if votes.iter().all(|&o| o == Some(v)) => format!("decisive: {v}"),
+        _ => "inconclusive".to_string(),
+    };
+    format!("{}: {verdict}", parts.join(" | "))
+}
+
 /// The standing binary-like filter's measure (CLEAN-ROOM, 2026-10-21): distinct raw 16-bit texel
 /// words over the texture, a VQ one expanded through its codebook. Binary-like = at most 2.
 fn distinct_words(vram: &[u8], addr: u32, w: u32, h: u32, vq: bool) -> usize {
@@ -1908,6 +2024,54 @@ mod tests {
                         bin.iter().max().unwrap(),
                         bin.iter().filter(|&&n| n > 2).count(),
                         bin
+                    );
+                }
+            }
+        }
+    }
+
+    /// The bit-26 layout control (CLEAN-ROOM, pre-registered 2026-10-21 with this code): round 2's
+    /// recipe at the title sizes, stored as T0 and as L1; an experiment, not a gate. Prints every
+    /// verdict and the tallies, the out-of-scope binary content apart; asserts nothing.
+    #[test]
+    #[ignore]
+    fn layout_control() {
+        use orange_sw::texture::{Encoding, Texture};
+        let addr = 0x10_0000u32;
+        let sizes = [(64u32, 512u32), (64, 256), (128, 256), (32, 256), (128, 512), (1024, 8), (256, 512)];
+        for (i, (w, h)) in sizes.into_iter().enumerate() {
+            for truth in ["T0", "L1"] {
+                let t = Texture { addr, width: w, height: h, encoding: Encoding::Rgb565, twiddled: truth == "T0", vq: false };
+                for e in ["1555", "565", "4444"] {
+                    // [in scope, binary]: (correct, wrong, inconclusive)
+                    let mut tally = [[0u32; 3]; 2];
+                    for kind in 0..5u32 {
+                        let name = ["gradient", "waves", "blobs", "valuenoise", "binary"][kind as usize];
+                        for inst in 0..5u32 {
+                            let tex = fresh(kind, inst, 10 + i as u32, w, h);
+                            let mut vram = vec![0u8; 8 << 20];
+                            for y in 0..h {
+                                for x in 0..w {
+                                    let v = encode(e, tex[(y * w + x) as usize]);
+                                    let at = (addr + 2 * t.index(x, y)) as usize;
+                                    vram[orange_core::pvr::vram64_to_32(at)] = v as u8;
+                                    vram[orange_core::pvr::vram64_to_32(at + 1)] = (v >> 8) as u8;
+                                }
+                            }
+                            let r = layout_verdict(&vram, addr, w, h, None);
+                            println!("layout {w}x{h} truth {truth} {name} {inst} as {e}: {r}");
+                            let slot = &mut tally[(kind == 4) as usize];
+                            match r.rsplit_once("decisive: ").map(|(_, v)| v) {
+                                Some(v) if v == truth => slot[0] += 1,
+                                Some(_) => slot[1] += 1,
+                                None => slot[2] += 1,
+                            }
+                        }
+                    }
+                    let [a, b] = tally;
+                    println!(
+                        "layout tally {w}x{h} truth {truth} {e}: in scope correct {} wrong {} inconclusive {} of 20 | binary (out of scope) correct {} wrong {} inconclusive {} of 5",
+                        a[0], a[1], a[2], b[0], b[1], b[2]
                     );
                 }
             }
