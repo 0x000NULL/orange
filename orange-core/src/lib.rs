@@ -141,7 +141,13 @@ impl Dreamcast {
             {
                 seen.push(self.cpu.r);
             }
+            let taken = self.cpu.exc_log.len();
             self.cpu.step(&mut self.bus);
+            if self.bus.holly.log.is_some()
+                && let Some(&(code, spc, _)) = self.cpu.exc_log.get(taken)
+            {
+                self.bus.holly.note(format!("exception {code:03X} at {spc:08X}"));
+            }
             if let Some(r) = self.pc_ring.as_mut()
                 && r.frozen_at.is_none()
             {

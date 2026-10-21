@@ -76,9 +76,14 @@ pub struct Machine {
     pub watch_skip: u64,
     /// Count only writes in `watch` (diagnostics).
     pub watch_writes_only: bool,
-    /// Writes into RAM inside `watch` as (PC, address, value), the first `WATCH_WRITES` (diagnostics);
+    /// Writes into RAM inside `watch` as (PC, address, value, writer), the first `WATCH_WRITES`
+    /// (diagnostics); the writer is "cpu" or the DMA that wrote it (`dma_src`), and
     /// `watch_writes_total` counts them all.
-    pub watch_writes: Vec<(u32, u32, u32)>,
+    pub watch_writes: Vec<(u32, u32, u32, &'static str)>,
+    /// The bus master writing RAM now when it is not the CPU (a DMA, or our HLE GD-ROM read), and
+    /// the RAM span it has written: (lowest, highest, bytes). Diagnostics, for the event log.
+    dma_src: Option<&'static str>,
+    dma_span: Option<(u32, u32, u64)>,
     pub watch_writes_total: u64,
     /// Every distinct PC that accessed a register inside `watch`, with its access count and the
     /// last value read or written (diagnostics: which code tests a status register).
@@ -154,6 +159,8 @@ impl Machine {
             watch_skip: 0,
             watch_writes_only: false,
             watch_writes: Vec::new(),
+            dma_src: None,
+            dma_span: None,
             watch_pcs: BTreeMap::new(),
             watch_pc: 0,
             ta_dump: None,
@@ -310,7 +317,9 @@ impl Machine {
             crate::maple::MDST => {
                 if v & 1 != 0 {
                     let mut m = std::mem::take(&mut self.maple);
+                    self.dma_begin("maple");
                     m.dma(self, self.mdstar);
+                    self.dma_end(format!("list {:08X}", self.mdstar));
                     self.maple = m;
                 }
             }
@@ -325,10 +334,12 @@ impl Machine {
                 self.log_access(a, Some(v));
                 if let Some((ch, g2, sys, len)) = self.g2dma.write(a, v) {
                     self.aica.note(format!("cycle {} G2 DMA {sys:08X} -> {g2:08X} length {len:X}", self.onchip.now));
+                    self.dma_begin(["g2 ch0", "g2 ch1", "g2 ch2", "g2 ch3"][ch & 3]);
                     for i in (0..len).step_by(4) {
                         let w = self.read32(sys.wrapping_add(i));
                         self.write32(g2.wrapping_add(i), w);
                     }
+                    self.dma_end(format!("sys {sys:08X} -> g2 {g2:08X} length {len:X}"));
                     if ch == 0 {
                         self.holly.raise(crate::holly::IST_G2_CH0_END);
                         self.update_irl();
@@ -381,6 +392,11 @@ impl Machine {
             _ => {
                 self.unmodelled += 1;
                 self.log_access(a, Some(v));
+                // Holly's system, G1, G2 and PVR-interface blocks: a DMA we don't model starts
+                // here, so it shows in the event log (diagnostics)
+                if self.holly.log.is_some() && (0x005F_6800..=0x005F_7FFF).contains(&a) {
+                    self.holly.note(format!("unmodelled write {a:08X} = {v:08X}"));
+                }
                 self.regs.insert(a, v);
             }
         }
@@ -406,6 +422,7 @@ impl Machine {
         };
         let (ds, ss) = (step((c.chcr >> 14) & 3), step((c.chcr >> 12) & 3));
         let (mut s, mut d) = (c.sar, c.dar);
+        self.dma_begin(["dmac ch0", "dmac ch1", "dmac ch2", "dmac ch3"][ch & 3]);
         for _ in 0..count {
             match unit {
                 1 => {
@@ -426,6 +443,7 @@ impl Machine {
             s = (s as i64 + ss) as u32;
             d = (d as i64 + ds) as u32;
         }
+        self.dma_end(format!("sar {:08X} dar {:08X} count {count:X} x {unit} bytes chcr {:08X}", c.sar, c.dar, c.chcr));
         let c = &mut self.onchip.dmac.ch[ch];
         c.sar = s;
         c.dar = d;
@@ -460,10 +478,12 @@ impl Machine {
         }
         let units = (len / 32).min(if c.dmatcr == 0 { 1 << 24 } else { c.dmatcr });
         let len = units * 32;
+        self.dma_begin("ch2");
         for i in (0..len).step_by(4) {
             let w = self.read32(c.sar.wrapping_add(i));
             self.write32(dst.wrapping_add(i), w);
         }
+        self.dma_end(format!("src {:08X} dst {dst:08X} length {len:X}", c.sar));
         let c = &mut self.onchip.dmac.ch[2];
         c.sar = c.sar.wrapping_add(len);
         c.dmatcr = c.dmatcr.wrapping_sub(units) & 0x00FF_FFFF;
@@ -475,12 +495,67 @@ impl Machine {
         self.update_irl();
     }
 
+    /// The diagnostics every RAM write passes, whoever writes it: the CPU, a DMA, or a loader
+    /// (`watch`, `sys_reads`, and the span of the DMA running now).
+    #[inline]
+    fn note_ram_write(&mut self, o: usize, n: usize, v: u32) {
+        let p = 0x0C00_0000 | o as u32;
+        if let Some((lo, hi)) = self.watch {
+            if (lo..=hi).contains(&p) {
+                self.watch_writes_total += 1;
+                if self.watch_writes.len() < WATCH_WRITES {
+                    self.watch_writes.push((self.watch_pc, p, v, self.dma_src.unwrap_or("cpu")));
+                }
+                // in the event log too, so DMAs and interrupts fall in order around it
+                if self.holly.log.is_some() {
+                    let pc = self.watch_pc;
+                    self.holly.note(format!("watch write {p:08X} = {v:08X} by {pc:08X} ({})", self.dma_src.unwrap_or("cpu")));
+                }
+            }
+            // a RAM write is a hit too, so the PC ring freezes after it
+            self.watch_access(p, Some(v));
+        }
+        if o < SYS_AREA
+            && let Some(t) = self.sys_reads.as_mut()
+        {
+            for i in 0..n {
+                t.written[o + i] = true;
+            }
+        }
+        if self.dma_src.is_some() {
+            let end = p + n as u32 - 1;
+            let s = self.dma_span.get_or_insert((p, end, 0));
+            s.0 = s.0.min(p);
+            s.1 = s.1.max(end);
+            s.2 += n as u64;
+        }
+    }
+
+    /// Marks the start of a non-CPU writer (`dma_end` closes it); diagnostics only.
+    pub fn dma_begin(&mut self, src: &'static str) {
+        self.dma_src = Some(src);
+        self.dma_span = None;
+    }
+
+    /// Closes `dma_begin`, logging the transfer and the RAM it wrote (`--event-log`).
+    pub fn dma_end(&mut self, what: String) {
+        let src = self.dma_src.take().unwrap_or("?");
+        let span = match self.dma_span.take() {
+            Some((lo, hi, n)) => format!("RAM {lo:08X}-{hi:08X} ({n:X} bytes)"),
+            None => "no RAM".to_string(),
+        };
+        self.holly.note(format!("dma {src}: {what}; wrote {span}"));
+    }
+
     /// Copies bytes into memory at a CPU address (loaders; RAM, VRAM, ROM and flash only).
     pub fn load(&mut self, addr: u32, data: &[u8]) {
         for (i, &b) in data.iter().enumerate() {
             let a = addr.wrapping_add(i as u32);
             match Self::decode(a) {
-                Target::Ram(o) => self.ram[o] = b,
+                Target::Ram(o) => {
+                    self.ram[o] = b;
+                    self.note_ram_write(o, 1, b as u32);
+                }
                 Target::Vram(o) => self.vram[o] = b,
                 Target::Aram(o) => self.aram[o] = b,
                 Target::Rom(o) => self.rom[o] = b,
@@ -565,24 +640,7 @@ macro_rules! access {
             match Self::decode(addr) {
                 Target::Ram(o) => {
                     put(&mut self.ram, o);
-                    if let Some((lo, hi)) = self.watch {
-                        let p = 0x0C00_0000 | o as u32;
-                        if (lo..=hi).contains(&p) {
-                            self.watch_writes_total += 1;
-                            if self.watch_writes.len() < WATCH_WRITES {
-                                self.watch_writes.push((self.watch_pc, p, v as u32));
-                            }
-                        }
-                        // a RAM write is a hit too, so the PC ring freezes after it
-                        self.watch_access(p, Some(v as u32));
-                    }
-                    if o < SYS_AREA
-                        && let Some(t) = self.sys_reads.as_mut()
-                    {
-                        for i in 0..$n {
-                            t.written[o + i] = true;
-                        }
-                    }
+                    self.note_ram_write(o, $n, v as u32);
                 }
                 Target::Vram(o) => put(&mut self.vram, o),
                 Target::Aram(o) => {
@@ -672,6 +730,41 @@ impl Bus for Machine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_watch_sees_dma_and_loader_writes_and_tags_them() {
+        let mut m = Machine::new();
+        m.watch = Some((0x0C00_2000, 0x0C00_200F));
+        m.watch_writes_only = true;
+        m.holly.log = Some(Vec::new());
+        m.holly.log_window = (0, 10);
+        m.write32(0x8C00_2000, 1); // the CPU
+        m.dma_begin("gd-rom");
+        m.load(0x8C00_2004, &[7, 8]); // a loader (the HLE GD-ROM read)
+        m.dma_end("test".into());
+        // the DMAC, channel 1, auto-request, 4 words of 4 bytes, both sides incrementing
+        m.write32(0x8C00_3000, 0xAABB_CCDD);
+        let c = &mut m.onchip.dmac.ch[1];
+        c.sar = 0x8C00_3000;
+        c.dar = 0x8C00_2008;
+        c.dmatcr = 1;
+        c.chcr = 1 << 14 | 1 << 12 | 3 << 4;
+        m.run_dma(1);
+        let w: Vec<_> = m.watch_writes.iter().map(|&(_, a, v, s)| (a, v, s)).collect();
+        assert_eq!(
+            w,
+            [(0x0C00_2000, 1, "cpu"), (0x0C00_2004, 7, "gd-rom"), (0x0C00_2005, 8, "gd-rom"), (0x0C00_2008, 0xAABB_CCDD, "dmac ch1")]
+        );
+        let all: Vec<&str> = m.holly.log.as_ref().unwrap().iter().map(|(_, e)| e.as_str()).collect();
+        assert_eq!(all[2], "watch write 0C002005 = 00000008 by 00000000 (gd-rom)", "watched writes are in the log, in order");
+        let log: Vec<&str> = all.into_iter().filter(|e| e.starts_with("dma ")).collect();
+        assert_eq!(log[0], "dma gd-rom: test; wrote RAM 0C002004-0C002005 (2 bytes)");
+        assert!(
+            log[1].starts_with("dma dmac ch1: sar 8C003000 dar 8C002008") && log[1].ends_with("wrote RAM 0C002008-0C00200B (4 bytes)"),
+            "{}",
+            log[1]
+        );
+    }
 
     #[test]
     fn sys_reads_compare_with_the_boot_snapshot_and_title_writes() {

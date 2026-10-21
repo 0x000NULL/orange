@@ -88,6 +88,9 @@ impl Holly {
             return;
         }
         if let (g, Some(r)) = Self::mask_slot(a) {
+            if self.mask[g][r] != v {
+                self.note(format!("mask {a:08X} = {v:08X}"));
+            }
             self.mask[g][r] = v;
         }
     }

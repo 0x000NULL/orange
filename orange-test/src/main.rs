@@ -741,8 +741,8 @@ fn main() -> ExitCode {
     if dc.bus.watch.is_some() {
         eprintln!("watch writes: {} in all, {} kept", dc.bus.watch_writes_total, dc.bus.watch_writes.len());
     }
-    for (pc, a, v) in &dc.bus.watch_writes {
-        eprintln!("watch write {a:08X} = {v:08X} by {pc:08X}");
+    for (pc, a, v, src) in &dc.bus.watch_writes {
+        eprintln!("watch write {a:08X} = {v:08X} by {pc:08X} ({src})");
     }
     if let Some((pc, seen)) = &dc.regs_at {
         for r in seen {

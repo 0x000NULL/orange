@@ -287,7 +287,9 @@ fn gd_read(dc: &mut Dreamcast, fad: u32, count: u32, buf: u32) -> i32 {
     let Some(disc) = dc.disc.as_mut() else { return -1 };
     match disc.read_bytes(fad.wrapping_sub(150), count as usize * crate::disc::SECTOR) {
         Ok(data) => {
+            dc.bus.dma_begin("gd-rom (hle read)");
             dc.bus.load(buf, &data);
+            dc.bus.dma_end(format!("fad {fad:X} x{count} -> {buf:08X}"));
             2
         }
         Err(e) => {
