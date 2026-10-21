@@ -1646,6 +1646,183 @@ mod tests {
         }
     }
 
+    /// Round 2's content (CLEAN-ROOM, pre-registered 2026-10-21 with this code, before any run):
+    /// a `w` x `h` RGBA texture of `kind` (0 gradient, 1 waves, 2 blobs, 3 value noise: in scope;
+    /// 4 binary: out of scope), instance `inst`, generated at the size, from a seeded LCG.
+    fn fresh(kind: u32, inst: u32, size_index: u32, w: u32, h: u32) -> Vec<[f32; 4]> {
+        let mut seed = 0x2026_1021u32 ^ kind << 16 ^ inst << 8 ^ size_index;
+        let mut r = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1 << 24) as f32
+        };
+        let tau = std::f32::consts::TAU;
+        let at = |x: u32, y: u32| (x as f32 / (w - 1) as f32, y as f32 / (h - 1) as f32);
+        let mut out = Vec::with_capacity((w * h) as usize);
+        match kind {
+            0 => {
+                let (c0, c1, th) = ([r(), r(), r()], [r(), r(), r()], r() * tau);
+                for y in 0..h {
+                    for x in 0..w {
+                        let (fx, fy) = at(x, y);
+                        let t = (0.5 + std::f32::consts::FRAC_1_SQRT_2 * ((fx - 0.5) * th.cos() + (fy - 0.5) * th.sin())).clamp(0.0, 1.0);
+                        out.push([1.0, c0[0] + (c1[0] - c0[0]) * t, c0[1] + (c1[1] - c0[1]) * t, c0[2] + (c1[2] - c0[2]) * t]);
+                    }
+                }
+            }
+            1 => {
+                // per channel, three (a, b, phase): a, b in -3..3 cycles across the texture
+                let waves: Vec<[f32; 3]> = (0..9).map(|_| [r() * 6.0 - 3.0, r() * 6.0 - 3.0, r() * tau]).collect();
+                for y in 0..h {
+                    for x in 0..w {
+                        let (fx, fy) = at(x, y);
+                        let ch = |c: usize| 0.5 + waves[3 * c..3 * c + 3].iter().map(|[a, b, p]| 0.15 * (tau * (a * fx + b * fy) + p).sin()).sum::<f32>();
+                        let (cr, cg, cb) = (ch(0), ch(1), ch(2));
+                        out.push([1.0, cr + 0.03 * (r() - 0.5), cg + 0.03 * (r() - 0.5), cb + 0.03 * (r() - 0.5)]);
+                    }
+                }
+            }
+            2 => {
+                let bg = [r(), r(), r()];
+                let blobs: Vec<([f32; 2], f32, [f32; 3])> = (0..3).map(|_| ([r(), r()], 0.1 + 0.3 * r(), [r(), r(), r()])).collect();
+                for y in 0..h {
+                    for x in 0..w {
+                        let (fx, fy) = at(x, y);
+                        let mut c = bg;
+                        for ([cx, cy], sg, col) in &blobs {
+                            let k = (-((fx - cx).powi(2) + (fy - cy).powi(2)) / (2.0 * sg * sg)).exp();
+                            for i in 0..3 {
+                                c[i] += (col[i] - c[i]) * k;
+                            }
+                        }
+                        out.push([1.0, c[0], c[1], c[2]]);
+                    }
+                }
+            }
+            3 => {
+                let grid: Vec<[f32; 3]> = (0..25).map(|_| [r(), r(), r()]).collect();
+                for y in 0..h {
+                    for x in 0..w {
+                        let (fx, fy) = at(x, y);
+                        let (gx, gy) = (fx * 4.0, fy * 4.0);
+                        let (ix, iy) = ((gx as usize).min(3), (gy as usize).min(3));
+                        let (tx, ty) = (gx - ix as f32, gy - iy as f32);
+                        let g = |i: usize, j: usize| grid[j * 5 + i];
+                        let mut c = [0.0; 3];
+                        for (i, v) in c.iter_mut().enumerate() {
+                            let top = g(ix, iy)[i] * (1.0 - tx) + g(ix + 1, iy)[i] * tx;
+                            let bot = g(ix, iy + 1)[i] * (1.0 - tx) + g(ix + 1, iy + 1)[i] * tx;
+                            *v = top * (1.0 - ty) + bot * ty;
+                        }
+                        out.push([1.0, c[0], c[1], c[2]]);
+                    }
+                }
+            }
+            _ => {
+                let col = [r(), r(), r()];
+                let rects: Vec<[f32; 4]> = (0..3)
+                    .map(|_| {
+                        let (sw, sh) = (0.1 + 0.4 * r(), 0.1 + 0.4 * r());
+                        let (x0, y0) = (r() * (1.0 - sw), r() * (1.0 - sh));
+                        [x0, y0, x0 + sw, y0 + sh]
+                    })
+                    .collect();
+                for y in 0..h {
+                    for x in 0..w {
+                        let (fx, fy) = at(x, y);
+                        let on = rects.iter().any(|[x0, y0, x1, y1]| (*x0..=*x1).contains(&fx) && (*y0..=*y1).contains(&fy));
+                        out.push(if on { [1.0, col[0], col[1], col[2]] } else { [0.0; 4] });
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Video RAM holding `px` (w x h, true colour) encoded as `e`, plain (twiddled) or VQ, at
+    /// 100000h; the VQ codebook as the size-matched control's round 1 (CLEAN-ROOM).
+    fn control_vram(w: u32, h: u32, vq: bool, e: &str, px: &dyn Fn(u32, u32) -> [f32; 4]) -> Vec<u8> {
+        use orange_sw::texture::{Encoding, Texture, twiddle};
+        let addr = 0x10_0000u32;
+        let mut vram = vec![0u8; 8 << 20];
+        let put16 = |vram: &mut Vec<u8>, at: u32, v: u32| {
+            vram[orange_core::pvr::vram64_to_32(at as usize)] = v as u8;
+            vram[orange_core::pvr::vram64_to_32(at as usize + 1)] = (v >> 8) as u8;
+        };
+        let shape = |w: u32, h: u32| Texture { addr, width: w, height: h, encoding: Encoding::Rgb565, twiddled: true, vq: false };
+        if !vq {
+            let t = shape(w, h);
+            for y in 0..h {
+                for x in 0..w {
+                    put16(&mut vram, addr + 2 * t.index(x, y), encode(e, px(x, y)));
+                }
+            }
+            return vram;
+        }
+        let (bw, bh) = (w / 2, h / 2);
+        let quad = [(0, 0), (1, 0), (0, 1), (1, 1)];
+        let all: Vec<[[f32; 4]; 4]> =
+            (0..bh).flat_map(|by| (0..bw).map(move |bx| (bx, by))).map(|(bx, by)| quad.map(|(dx, dy)| px(2 * bx + dx, 2 * by + dy))).collect();
+        let book: Vec<[[f32; 4]; 4]> = if all.len() <= 256 { all.clone() } else { all.iter().step_by(2).take(256).copied().collect() };
+        let dist = |a: &[[f32; 4]; 4], b: &[[f32; 4]; 4]| -> f32 { (0..4).map(|i| (0..4).map(|c| (a[i][c] - b[i][c]).abs()).sum::<f32>()).sum() };
+        for (k, entry) in book.iter().enumerate() {
+            for (i, (dx, dy)) in quad.into_iter().enumerate() {
+                put16(&mut vram, addr + 8 * k as u32 + 2 * twiddle(dx, dy), encode(e, entry[i]));
+            }
+        }
+        let idx = shape(bw, bh);
+        for by in 0..bh {
+            for bx in 0..bw {
+                let b = &all[(by * bw + bx) as usize];
+                // one entry per block, or (more than 256 blocks) the least distance, ties to the lowest
+                let k = if all.len() <= 256 {
+                    (by * bw + bx) as usize
+                } else {
+                    (0..book.len()).fold(0, |best, k| if dist(b, &book[k]) < dist(b, &book[best]) { k } else { best })
+                };
+                vram[orange_core::pvr::vram64_to_32((addr + 2048 + idx.index(bx, by)) as usize)] = k as u8;
+            }
+        }
+        vram
+    }
+
+    /// The size-matched control, round 2 (CLEAN-ROOM, pre-registered 2026-10-21 with this code):
+    /// an experiment, not a gate. Prints every R and verdict and the tallies, the out-of-scope
+    /// binary content apart; asserts nothing.
+    #[test]
+    #[ignore]
+    fn size_matched_round2() {
+        for (si, (w, h)) in [(8u32, 8u32), (16, 16), (32, 32), (32, 64)].into_iter().enumerate() {
+            for vq in [false, true] {
+                let form = if vq { "vq" } else { "plain" };
+                for e in ["1555", "565", "4444"] {
+                    // [in scope, binary]: (correct, wrong, inconclusive, merged)
+                    let mut t = [[0u32; 4]; 2];
+                    for kind in 0..5u32 {
+                        let name = ["gradient", "waves", "blobs", "valuenoise", "binary"][kind as usize];
+                        for inst in 0..5u32 {
+                            let tex = fresh(kind, inst, si as u32, w, h);
+                            let vram = control_vram(w, h, vq, e, &|x, y| tex[(y * w + x) as usize]);
+                            let r = tex_roughness(&vram, 0x10_0000, w, h, vq);
+                            println!("round2 {w}x{h} {form} {name} {inst} as {e}: {r}");
+                            let slot = &mut t[(kind == 4) as usize];
+                            match r.rsplit_once("decisive: ").map(|(_, v)| v) {
+                                Some(v) if v == e => slot[0] += 1,
+                                Some(v) if v.contains('=') => slot[3] += 1,
+                                Some(_) => slot[1] += 1,
+                                None => slot[2] += 1,
+                            }
+                        }
+                    }
+                    let [a, b] = t;
+                    println!(
+                        "round2 tally {w}x{h} {form} {e}: in scope correct {} wrong {} inconclusive {} merged {} of 20 | binary (out of scope) correct {} wrong {} inconclusive {} merged {} of 5",
+                        a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3]
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_roughness_control_picks_the_true_encoding() {
         // the control (2026-10-20): decisive and right on gradients and photo-like
