@@ -509,6 +509,19 @@ fn main() -> ExitCode {
                     "tex-list {addr:06X} {w}x{h} code {} vq {vq} mip {mip} bits31-26 {bits:02X} polys {n} span {span} in-target {inside}",
                     bits >> 1 & 7
                 );
+                // the bit-26 census line: word values, the u, v range drawn, the gap to the next
+                // distinct texture address (counts and runtime values only)
+                let d = &census.detail[&(addr, w, h, bits)];
+                let gap = census.seen.keys().map(|k| k.0).find(|&a| a > addr).map_or("none".to_string(), |a| format!("{}", a - addr));
+                let w2: Vec<String> = d.word2.iter().map(|v| format!("{v:08X}")).collect();
+                let uv = d.uv.map_or("none".to_string(), |[a, b, c, e]| format!("u {a:.4}..{b:.4} v {c:.4}..{e:.4}"));
+                eprintln!(
+                    "tex-detail {addr:06X} {w}x{h} b26 {} code {} vq {vq} mip {mip} bits25-21 {:?} word2 {} {uv} gap {gap}",
+                    bits & 1,
+                    bits >> 1 & 7,
+                    d.bits25_21,
+                    w2.join(",")
+                );
             }
         }
         eprintln!("mailbox: {:?}", dc.mailbox());
@@ -743,6 +756,18 @@ struct TexCensus {
     first: std::collections::BTreeMap<(u32, u32, u32, u32), Vec<[f32; 4]>>,
     /// The pvrtest TA census, rows T2-T7.
     ta: TaCensus,
+    /// The bit-26 census (2026-10-21, counts only): per distinct texture, the TSP word 2 values
+    /// and word-3 bits 25-21 it was drawn with, and the u, v range its vertices use.
+    detail: std::collections::BTreeMap<(u32, u32, u32, u32), TexDetail>,
+}
+
+/// One texture's word values and u, v range over a run (runtime values, no decode).
+#[derive(Default)]
+struct TexDetail {
+    word2: std::collections::BTreeSet<u32>,
+    bits25_21: std::collections::BTreeSet<u32>,
+    /// u min, u max, v min, v max over every vertex of every polygon using the texture.
+    uv: Option<[f32; 4]>,
 }
 
 /// The pvrtest TA census (CLEAN-ROOM, pre-registered 2026-10-21): rows T2-T7 over every render's
@@ -922,6 +947,13 @@ impl TexCensus {
             self.bit26 += (w >> 26 & 1) as u64;
             let key = ((w & 0x1F_FFFF) << 3, 8 << (p.words[2] & 7), 8 << (p.words[2] >> 3 & 7), w >> 26);
             *self.seen.entry(key).or_default() += 1;
+            let d = self.detail.entry(key).or_default();
+            d.word2.insert(p.words[2]);
+            d.bits25_21.insert(w >> 21 & 0x1F);
+            for v in p.strips.iter().flatten().filter(|v| v.u.is_finite() && v.v.is_finite()) {
+                let r = d.uv.get_or_insert([v.u, v.u, v.v, v.v]);
+                *r = [r[0].min(v.u), r[1].max(v.u), r[2].min(v.v), r[3].max(v.v)];
+            }
             if matches!(w >> 27 & 7, 5 | 6) {
                 *self.banks.entry((w >> 27 & 7, w >> 21 & 0x3F, (w & 0x1F_FFFF) << 3)).or_default() += 1;
                 let k = ((w & 0x1F_FFFF) << 3, 8 << (p.words[2] & 7), 8 << (p.words[2] >> 3 & 7), w >> 21);
