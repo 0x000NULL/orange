@@ -1566,6 +1566,86 @@ mod tests {
         assert_eq!(c.unexplained, vec![vec![(5000.0, 0.0), (6000.0, 0.0), (5000.0, 10.0)]]);
     }
 
+    /// The size-matched control (CLEAN-ROOM, pre-registered 2026-10-21, 411a5ab): an experiment,
+    /// not a gate. Prints every R and verdict, and the per-size tallies; asserts nothing.
+    #[test]
+    #[ignore]
+    fn size_matched_control() {
+        use orange_sw::texture::{Encoding, Texture, twiddle};
+        let addr = 0x10_0000u32;
+        let put = |vram: &mut Vec<u8>, at: u32, b: u8| vram[orange_core::pvr::vram64_to_32(at as usize)] = b;
+        let put16 = |vram: &mut Vec<u8>, at: u32, v: u32| {
+            put(vram, at, v as u8);
+            put(vram, at + 1, (v >> 8) as u8);
+        };
+        let shape = |w: u32, h: u32| Texture { addr, width: w, height: h, encoding: Encoding::Rgb565, twiddled: true, vq: false };
+        type Variant<'a> = (&'a str, Box<dyn Fn(u32, u32) -> [f32; 4] + 'a>);
+        for (w, h) in [(8u32, 8u32), (16, 16), (32, 32), (32, 64)] {
+            for form in ["plain", "vq"] {
+                for e in ["1555", "565", "4444"] {
+                    let (mut right, mut wrong, mut inc, mut merged) = (0, 0, 0, 0);
+                    for kind in ["gradient", "photo", "glyphs"] {
+                        let src = synthetic(kind);
+                        let variants: [Variant; 5] = [
+                            ("sub", Box::new(|x, y| src[((y * 128 / h) * 128 + x * 128 / w) as usize])),
+                            ("crop0,0", Box::new(|x, y| src[(y * 128 + x) as usize])),
+                            ("crop64,0", Box::new(|x, y| src[(y * 128 + x + 64) as usize])),
+                            ("crop0,64", Box::new(|x, y| src[((y + 64) * 128 + x) as usize])),
+                            ("crop64,64", Box::new(|x, y| src[((y + 64) * 128 + x + 64) as usize])),
+                        ];
+                        for (vname, px) in &variants {
+                            let mut vram = vec![0u8; 8 << 20];
+                            if form == "plain" {
+                                let t = shape(w, h);
+                                for y in 0..h {
+                                    for x in 0..w {
+                                        put16(&mut vram, addr + 2 * t.index(x, y), encode(e, px(x, y)));
+                                    }
+                                }
+                            } else {
+                                // blocks in raster order, each its four texels in true colour
+                                let (bw, bh) = (w / 2, h / 2);
+                                let block = |bx: u32, by: u32| [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dy)| px(2 * bx + dx, 2 * by + dy));
+                                let all: Vec<[[f32; 4]; 4]> = (0..bh).flat_map(|by| (0..bw).map(move |bx| (bx, by))).map(|(bx, by)| block(bx, by)).collect();
+                                let book: Vec<[[f32; 4]; 4]> = if all.len() <= 256 { all.clone() } else { all.iter().step_by(2).take(256).copied().collect() };
+                                let dist = |a: &[[f32; 4]; 4], b: &[[f32; 4]; 4]| -> f32 { (0..4).map(|i| (0..4).map(|c| (a[i][c] - b[i][c]).abs()).sum::<f32>()).sum() };
+                                for (k, entry) in book.iter().enumerate() {
+                                    for (i, (dx, dy)) in [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().enumerate() {
+                                        put16(&mut vram, addr + 8 * k as u32 + 2 * twiddle(dx, dy), encode(e, entry[i]));
+                                    }
+                                }
+                                let idx = shape(bw, bh);
+                                for by in 0..bh {
+                                    for bx in 0..bw {
+                                        let b = &all[(by * bw + bx) as usize];
+                                        let k = if all.len() <= 256 {
+                                            (by * bw + bx) as usize
+                                        } else {
+                                            // the least distance, ties to the lowest entry
+                                            (0..book.len()).fold(0, |best, k| if dist(b, &book[k]) < dist(b, &book[best]) { k } else { best })
+                                        };
+                                        put(&mut vram, addr + 2048 + idx.index(bx, by), k as u8);
+                                    }
+                                }
+                            }
+                            let r = tex_roughness(&vram, addr, w, h, form == "vq");
+                            println!("size-matched {w}x{h} {form} {kind} {vname} as {e}: {r}");
+                            // a merged verdict (identical decodes, "a=b") is neither uniquely right nor
+                            // a wrong single format: counted apart
+                            match r.rsplit_once("decisive: ").map(|(_, v)| v) {
+                                Some(v) if v == e => right += 1,
+                                Some(v) if v.contains('=') => merged += 1,
+                                Some(_) => wrong += 1,
+                                None => inc += 1,
+                            }
+                        }
+                    }
+                    println!("size-matched tally {w}x{h} {form} {e}: correct {right} wrong {wrong} inconclusive {inc} merged {merged} of 15");
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_roughness_control_picks_the_true_encoding() {
         // the control (2026-10-20): decisive and right on gradients and photo-like
