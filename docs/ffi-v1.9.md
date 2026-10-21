@@ -37,7 +37,7 @@ draft), and of v1.8: `FB_ERR_IO`.
 | `create` | **`FB_ERR_ROM` always** (Peach's rule): every Dreamcast program, ours included, is a disc. `bios` is never read: no BIOS and no flash, ever; the boot is HLE |
 | `create_disc` | `files[0]` is a **`.gdi`**, a **`.cue`** (their track files in `files[1..count]`, matched by name as the probe matches them) or a **`.chd`**, told by content as the probe tells them. **v1.3's disc rules** (the array and names only for the call; `ctx` and `read` valid until `destroy` or a `set_disc` that replaces the disc returns; reads only inside `fb_orange_` calls, on their thread; streamed, never loaded whole; a read error is a disc error to the game). NULL and `FB_ERR_ROM` for a readable image that is not a Dreamcast disc (the probe's test); NULL and **`FB_ERR_IO`** when it can't be read (v1.8's cases, word for word: a failing or short `read` inside the file, a file the sheet names not given, a CHD that can't be opened or is past DISC-PROBE's caps). A `.m3u` is the app's: it passes one disc's files, and the next disc through `set_disc`. **The apps import `.gdi`, `.cue` and `.chd` only**, never a bare track (iOS's comment): the probe's result for a single track is for diagnostics and the library's tests, and DISC-PROBE's routing never sends a lone track here. The sheet grammar is "Sheets" below. The HLE boot runs IP.BIN, then 1ST_READ.BIN |
 | `set_disc` | v1.3's swap: the drive reports its lid open for 60 fields, then closed on the new disc. `count` 0 opens the lid. **Rule (c)** decides which discs it takes; another set is `FB_ERR_ROM`, an unreadable disc `FB_ERR_IO`; either changes nothing |
-| `disc_id` | ASCII `[a-z0-9_-]`, at most 48 bytes, Peach's shape: `<game_id>-<disc>-v<version>`. `<disc>` is the x of IP.BIN's device information "GD-ROMx/y" (offset 20h, ip0000.bin.html), 1 or 2 digits, or `0` when it doesn't read so; `<version>` the four digits of the version "Vn.nnn" (4Ah), or `0000`. Apps keep states per `disc_id` |
+| `disc_id` | ASCII `[a-z0-9_-]`, at most 48 bytes, Peach's shape: `<game_id>-<disc>-v<version>`. `<disc>` is the x of IP.BIN's device information (offset 20h, ip0000.bin.html: "a four digit hexadecimal number" (a CRC on the product number and version), a separator, then "GD-ROMx/y"; RE:CV's discs read `5EE7 GD-ROM1/2` and `5EE7 GD-ROM2/2`; our own images write `CD-ROM`, taken the same way), 1 or 2 digits, or `0` when it doesn't read so; `<version>` the four digits of the version "Vn.nnn" (4Ah), or `0000`. Apps keep states per `disc_id` |
 | `FbInfo` | **640 x 480**, NTSC: `fps_num` **20000000**, `fps_den` **333667** (59.9400 Hz: the SH-4's 200 MHz over Orange's field of 3,336,670 cycles, `orange-core` `CYCLES_PER_FIELD`); 48000 Hz; **4 ports**. PAL and VGA timing are not modelled (COMPAT records it) |
 | `FbDisplay` | base 640 x 480, max **640 x 480**, `tv_par` 1/1, flags `FB_DISPLAY_VARIABLE_SIZE \| FB_DISPLAY_ASPECT_4_3`: every frame fills 4:3 |
 | `frame_size` | the frame buffer as the game programs it (FB_R_SIZE's words and lines, FB_R_CTRL's colour mode, pvr.html; an interlaced screen's two fields woven, as `scan_out` does): 320 or 640 wide, 240 or 480 high in practice; anything larger is cropped to 640 x 480. With the display disabled, the picture is the border colour at the last size |
@@ -94,8 +94,13 @@ No new types and no new status. `FbStatus`, `FbFile`, `FbDisplay`, `FbPadKind` a
 - **(c) A set, for `set_disc`** (Resident Evil Code: Veronica's two discs), Peach's rule (g) on
   the Dreamcast's fields: a readable Dreamcast disc with the **same maker id** (IP.BIN 10h) and,
   where both device fields read as "GD-ROMx/y", the **same y**. Product numbers are not compared.
-  Observed against RE:CV's two discs in `ORANGE_ROMS` at implementation; if they don't meet it,
-  the rule is amended here before the freeze, not loosened later.
+  **Checked against RE:CV's two discs (2026-10-21; temp copies on the
+  Linux box, sha1s matched):** both have maker id `SEGA ENTERPRISES`, product `T1204N`, version
+  `V1.000` and device information `5EE7 GD-ROM1/2` / `5EE7 GD-ROM2/2`, so rule (c) takes the set:
+  `set_disc` disc 1 -> disc 2 and back are both `FB_OK` (`orange-ffi/tests/set_rule.rs`, ignored
+  without the discs). Both discs share `game_id` `t1204n`; their `disc_id`s are
+  `t1204n-1-v1000` and `t1204n-2-v1000` (the first run read the device field without its CRC
+  prefix and gave both `-0-`; fixed before this was recorded).
 - **(d) Host inputs** (the masks, the axes, pad kinds) survive `reset`, as v1.2 rule (d).
 - **(e) No JIT on mobile** (v1.5/v1.6 rule (e)): the interpreter on both apps in this draft.
   The decision of 2026-10-18 allows a Cranelift JIT on Android only if M6 shows the cached
@@ -148,7 +153,7 @@ the frame buffer and sets FB_R_CTRL, FB_R_SIZE and FB_R_SOF1 (pvr.html's registe
 used and settled by our scan-out), no TA. Through `create_disc`, 60 `run_frame` calls with no
 input: **640 x 480, the FNV-1a 64 of `fb_orange_framebuffer`'s bytes: `96b700b772edb565`**
 (pinned 2026-10-21 on `m7-ffi` after the contact sheet was reviewed; the same from
-`.gdi`, `.cue` and `.chd`), with `game_id` `t-orange` and `disc_id` `t-orange-0-v1000` (every one
+`.gdi`, `.cue` and `.chd`), with `game_id` `t-orange` and `disc_id` `t-orange-1-v1000` (every one
 of our programs carries the same product number); shipped with releases as `orange-fbtest.gdi` and its track files,
 each with a `.sha256`. fbcore adds it in `rust/fbcore/tests/golden.rs`, mirrored in
 `CoreTests.swift`, when Orange is pinned.
