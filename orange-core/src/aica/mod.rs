@@ -381,3 +381,7 @@ mod tests {
         }
     }
 }
+
+// Save states (crate::state): the machine's fields in a fixed order; diagnostics are not kept.
+crate::fields!(Access { reads, writes, last, first_pc });
+crate::fields!(Aica { arm, running, regs, other, cycles, intc });

@@ -614,3 +614,8 @@ mod tests {
         assert_eq!((s[2].x, s[2].y, s[2].u, s[2].v, s[2].base), (0.0, 4.0, 0.0, 0.5, !0));
     }
 }
+
+// Save states (crate::state): the machine's fields in a fixed order; diagnostics are not kept.
+crate::fields!(Vertex { x, y, z, u, v, base, offset });
+crate::fields!(Poly { list, words, textured, strips });
+crate::fields!(Ta { pending, list, polys, strip, face, half, sprite_half, tri_half, sprite_colour, global_half, short_pending });

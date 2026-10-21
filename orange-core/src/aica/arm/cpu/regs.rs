@@ -263,3 +263,6 @@ mod tests {
         assert_eq!(r.r[8], 88);
     }
 }
+
+// Save states (crate::state): the machine's fields in a fixed order; diagnostics are not kept.
+crate::fields!(Regs { r, cpsr, banked_r8_12, banked_sp, banked_lr, banked_spsr });

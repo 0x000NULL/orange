@@ -411,3 +411,6 @@ mod tests {
         assert_eq!((status, ext[2]), (u32::MAX, 0));
     }
 }
+
+// Save states (crate::state): the machine's fields in a fixed order; diagnostics are not kept.
+crate::fields!(Hle { font_locked, gd_next_id, gd_status, lid });

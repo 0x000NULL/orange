@@ -900,3 +900,8 @@ mod tests {
         assert_eq!(m.rom_writes, 1);
     }
 }
+
+// Save states (crate::state): the machine's fields in a fixed order; diagnostics are not kept.
+// The memories and devices; the ROM is ours and rebuilt, the flash is the apps' (its own save), and
+// Maple holds only host inputs.
+crate::fields!(Machine { ram, vram, aram, mdstar, regs, g2dma, aica, onchip, pvr, holly });

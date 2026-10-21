@@ -55,3 +55,6 @@ impl G2Dma {
         ((off / 0x20) as usize, (off % 0x20 / 4) as usize)
     }
 }
+
+// Save states (crate::state): the machine's fields in a fixed order; diagnostics are not kept.
+crate::fields!(G2Dma { regs });

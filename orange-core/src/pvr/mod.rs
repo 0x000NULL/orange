@@ -255,3 +255,6 @@ mod tests {
         assert_eq!(&f.rgba[0..4], &[0x12, 0x34, 0x56, 0xFF]);
     }
 }
+
+// Save states (crate::state): the machine's fields in a fixed order; diagnostics are not kept.
+crate::fields!(Pvr { regs, ta });

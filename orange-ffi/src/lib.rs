@@ -541,7 +541,8 @@ pub unsafe extern "C" fn fb_orange_sram_dirty(_core: *const FbCore) -> bool {
     false
 }
 
-/// FB_ERR_STATE: Orange's state format is M4's.
+/// The machine as a state (Orange's own format, `ORNGCORE`, versioned; no disc, no saves),
+/// allocated by the core: free it with `buffer_free`. FB_ERR_ARG for NULL outputs.
 ///
 /// # Safety
 /// `core` is NULL or a live core; `out` and `out_len` are NULL or valid for writing.
@@ -555,22 +556,42 @@ pub unsafe extern "C" fn fb_orange_state_save(core: *mut FbCore, out: *mut *mut 
             *o = 0;
         }
     }
-    machine::status(core, |_| FbStatus::ErrState)
+    if out.is_null() || out_len.is_null() {
+        return FbStatus::ErrArg;
+    }
+    machine::status(core, |c| {
+        let b = c.state_save().into_boxed_slice();
+        unsafe {
+            *out_len = b.len();
+            *out = Box::into_raw(b).cast::<u8>();
+        }
+        FbStatus::Ok
+    })
 }
 
-/// # Safety
-/// `core` is NULL or a live core.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn fb_orange_state_load(core: *mut FbCore, _data: *const u8, _len: usize) -> FbStatus {
-    machine::status(core, |_| FbStatus::ErrState)
-}
-
-/// Nothing is ever allocated in this draft, so there is nothing to free.
+/// Another version's, another disc's or a damaged state: FB_ERR_STATE, the machine unchanged.
 ///
 /// # Safety
-/// `ptr` is NULL or from `state_save`.
+/// `core` is NULL or a live core; `data` is NULL or valid for `len` bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn fb_orange_buffer_free(_ptr: *mut u8, _len: usize) {}
+pub unsafe extern "C" fn fb_orange_state_load(core: *mut FbCore, data: *const u8, len: usize) -> FbStatus {
+    if data.is_null() {
+        return if core.is_null() { FbStatus::ErrArg } else { FbStatus::ErrState };
+    }
+    let data = unsafe { std::slice::from_raw_parts(data, len) };
+    machine::status(core, |c| c.state_load(data))
+}
+
+/// Frees a `state_save` buffer.
+///
+/// # Safety
+/// `ptr` is NULL, or from `state_save` with its `len`, not yet freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fb_orange_buffer_free(ptr: *mut u8, len: usize) {
+    if !ptr.is_null() {
+        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) });
+    }
+}
 
 /// v1.3: FB_PAD_NONE unplugs; any other kind plugs in the standard controller.
 ///

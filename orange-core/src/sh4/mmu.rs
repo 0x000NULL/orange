@@ -564,3 +564,7 @@ impl Sh4 {
         }
     }
 }
+
+// Save states (crate::state): the machine's fields in a fixed order; diagnostics are not kept.
+crate::fields!(TlbEntry { vpn, asid, v, ppn, sz, sh, c, pr, d, wt, sa, tc });
+crate::fields!(Ccn { pteh, ptel, ptea, ttb, tea, mmucr, ccr, qacr, tra, expevt, intevt, utlb, itlb, sq, ocram, multihit });

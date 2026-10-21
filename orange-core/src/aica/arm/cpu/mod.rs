@@ -518,3 +518,6 @@ impl Cpu {
         s
     }
 }
+
+// Save states (crate::state): the machine's fields in a fixed order; diagnostics are not kept.
+crate::fields!(Cpu { regs, pipeline, next_fetch_seq, next_fetch_n, refill_seq });

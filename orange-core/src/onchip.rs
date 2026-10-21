@@ -506,3 +506,12 @@ mod tests {
         assert_eq!(o.read(RTC_BASE + 0x1C), 0x2001);
     }
 }
+
+// Save states (crate::state): the machine's fields in a fixed order; diagnostics are not kept.
+crate::fields!(TmuChannel { tcor, tcnt, tcr, last, frac });
+crate::fields!(Tmu { tocr, tstr, ch, tcpr2 });
+crate::fields!(Intc { icr, ipr, irl });
+crate::fields!(Rtc { base_secs, base_cycle, rcr1, rcr2, alarm, pending });
+crate::fields!(DmaChannel { sar, dar, dmatcr, chcr });
+crate::fields!(Dmac { ch, dmaor });
+crate::fields!(OnChip { now, next_event, tmu, intc, rtc, dmac, scif_tie, pending, regs });

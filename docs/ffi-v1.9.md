@@ -48,7 +48,7 @@ draft), and of v1.8: `FB_ERR_IO`.
 | `pad_analog` | true for a plugged-in controller |
 | `audio_read` | 48 kHz stereo, paced by emulated time (800.8 frames a field). **In this draft: silence** (the AICA's output is M5); the pace is real, so the apps' audio path and test 3 run unchanged when sound arrives |
 | `sram_*` | **size 0 in this draft**: nothing is saved yet (the flash and the VMU, "Not in this draft"). `sram_write` is `FB_ERR_SAVE` |
-| `state_*` | **`FB_ERR_STATE` in this draft** for save and load: Orange's state format is M4's, and the apps pin Orange only once it is in (status) |
+| `state_*` | **Orange's own format** (M4, `orange-core/src/state.rs`, Mango's framework): the magic `ORNGCORE`, its version (1), the disc's identity (IP.BIN's product number and version, FNV-1a 64s of its device information and title: 32 bytes), then tagged sections (`SH4 `, `BUS `, `HLE `, `MISC`) of little-endian fields, independent of the host. About 27 MB (RAM 16 MiB, video RAM 8 MiB, sound RAM 2 MiB, the rest); **the apps compress it**. **No disc, no flash, no VMU, no host inputs**: a load keeps the live ones. Another version's, another disc's (a set's other disc included) or a damaged state is `FB_ERR_STATE` and changes nothing. `state_save` allocates; `buffer_free` frees it |
 | `reset` | a power-on with the same disc; host inputs stay |
 
 ## 2. v1.9
@@ -110,8 +110,8 @@ No new types and no new status. `FbStatus`, `FbFile`, `FbDisplay`, `FbPadKind` a
   side is proven if M6 needs it.)
 - **Not in this draft** (each a later revision of this document, before or after the freeze as
   decided):
-  - **States** (M4): Orange's own format, without the disc, the VMUs or the flash; then v1.0
-    test 4. With the clock in, the apps call `set_rtc` after every `state_load`, as for Peach.
+  - **States: in** (M4, 2026-10-21, on `m7-ffi`; part 1's `state_*` row). With the clock in,
+    the apps call `set_rtc` after every `state_load`, as for Peach.
   - **The VMU** (M4): `card_*` with slot = port, each controller's first VMU, its image size
     from an allowed source at M4; the LCD and the clock are later still. No VMU minigames
     (out of scope).

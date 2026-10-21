@@ -173,3 +173,6 @@ mod tests {
         assert_eq!(h.irl(), 0, "the top event is masked by these values");
     }
 }
+
+// Save states (crate::state): the machine's fields in a fixed order; diagnostics are not kept.
+crate::fields!(Holly { status, mask });

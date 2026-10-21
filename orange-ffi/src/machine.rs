@@ -1,6 +1,7 @@
 //! The machine behind `FbCore` (docs/ffi-v1.9.md, parts 1 and 2; a draft, on the `m7-ffi` branch
 //! until the freeze): `create_disc` and the v1.0/v1.1 calls, the v1.3 disc and pad calls, and
-//! `game_id`/`title`. Saves and states are M4's: `sram_*` is empty and `state_*` refuses.
+//! `game_id`/`title`, and states (M4: `orange_core::state`). The saves (flash, VMU) are M4's
+//! next: `sram_*` is empty.
 
 use crate::{FbFile, FbStatus, Files, NotFound, game_id, put_str, read_at, sheet_text};
 use orange_core::Dreamcast;
@@ -210,6 +211,22 @@ impl Core {
         self.dc.run_field();
         self.picture();
         self.audio = (self.audio + SAMPLE_RATE as f64 * FPS_DEN as f64 / FPS_NUM as f64).min(AUDIO_CAP);
+    }
+
+    /// The machine as a state (`orange_core::state`): no disc, no saves, no host inputs.
+    pub fn state_save(&self) -> Vec<u8> {
+        self.dc.save_state()
+    }
+
+    /// Another version's, another disc's or a damaged state is refused and changes nothing.
+    pub fn state_load(&mut self, data: &[u8]) -> FbStatus {
+        match self.dc.load_state(data) {
+            Ok(()) => {
+                self.picture();
+                FbStatus::Ok
+            }
+            Err(_) => FbStatus::ErrState,
+        }
     }
 
     pub fn framebuffer(&self) -> *const u8 {

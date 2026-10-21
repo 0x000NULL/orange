@@ -203,15 +203,54 @@ fn audio_is_paced_at_48_khz() {
 }
 
 #[test]
-fn saves_and_states_are_not_in_this_draft() {
+fn saves_are_not_in_this_draft_yet() {
     let d = Disc::new("hello", "gdi");
     let (c, _) = d.create();
     unsafe {
         assert_eq!(fb_orange_sram_size(c), 0);
         assert_eq!(fb_orange_sram_write(c, [0u8; 4].as_ptr(), 4), FbStatus::ErrSave);
-        let (mut p, mut l) = (null_mut(), 0);
-        assert_eq!(fb_orange_state_save(c, &mut p, &mut l), FbStatus::ErrState);
-        assert_eq!(fb_orange_state_load(c, [0u8; 16].as_ptr(), 16), FbStatus::ErrState);
+        fb_orange_destroy(c);
+    }
+}
+
+fn save(c: *mut FbCore) -> Vec<u8> {
+    let (mut p, mut l) = (null_mut(), 0);
+    assert_eq!(unsafe { fb_orange_state_save(c, &mut p, &mut l) }, FbStatus::Ok);
+    let v = unsafe { std::slice::from_raw_parts(p, l) }.to_vec();
+    unsafe { fb_orange_buffer_free(p, l) };
+    v
+}
+
+/// CORE-ABI v1.0 test 4, and the refusals.
+#[test]
+fn a_state_round_trips_and_others_are_refused() {
+    let d = Disc::new("cputest", "gdi");
+    let (c, _) = d.create();
+    run(c, 60);
+    let s = save(c);
+    run(c, 60);
+    let (_, _, a) = frame(c);
+    let later = save(c);
+    unsafe {
+        assert_eq!(fb_orange_state_load(c, s.as_ptr(), s.len()), FbStatus::Ok);
+        run(c, 60);
+        let (_, _, b) = frame(c);
+        assert_eq!(fnv1a64(&a), fnv1a64(&b), "the same frame after the same 60 frames");
+        assert_eq!(save(c), later, "and the same machine");
+        // garbage, another disc's state, a damaged one: refused, the machine as it was
+        let now = save(c);
+        assert_eq!(fb_orange_state_load(c, [7u8; 64].as_ptr(), 64), FbStatus::ErrState);
+        let other = Disc::new("hello", "gdi");
+        let (h, _) = other.create();
+        let theirs = save(h);
+        fb_orange_destroy(h);
+        assert_eq!(fb_orange_state_load(c, theirs.as_ptr(), theirs.len()), FbStatus::ErrState);
+        assert_eq!(fb_orange_state_load(c, s.as_ptr(), s.len() - 1), FbStatus::ErrState);
+        assert_eq!(fb_orange_state_load(c, null(), 0), FbStatus::ErrState);
+        assert_eq!(save(c), now);
+        let (mut p, mut l) = (null_mut(), 0usize);
+        assert_eq!(fb_orange_state_save(c, null_mut(), &mut l), FbStatus::ErrArg);
+        assert_eq!(fb_orange_state_save(c, &mut p, null_mut()), FbStatus::ErrArg);
         fb_orange_destroy(c);
     }
 }

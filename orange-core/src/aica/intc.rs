@@ -131,3 +131,6 @@ mod tests {
         assert_eq!(i.read(PENDING) & 1 << 6, 0);
     }
 }
+
+// Save states (crate::state): the machine's fields in a fixed order; diagnostics are not kept.
+crate::fields!(Intc { enable, pending, level, timer, phase });

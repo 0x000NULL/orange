@@ -9,6 +9,7 @@ pub mod maple;
 pub mod onchip;
 pub mod pvr;
 pub mod sh4;
+pub mod state;
 
 use std::io;
 use std::path::Path;
@@ -248,6 +249,76 @@ impl Dreamcast {
     pub fn swap_disc(&mut self, disc: Option<disc::Disc>, fields: u32) {
         self.hle.lid = Some(if disc.is_some() { fields.max(1) } else { boot::LID_HELD });
         self.disc = disc;
+    }
+
+    /// The disc a state belongs to (`state::GAME_ID`): IP.BIN's product number and version, then
+    /// FNV-1a 64s of its device information and title. Zeros with no disc.
+    pub fn game_id(&self) -> [u8; state::GAME_ID] {
+        let mut id = [0u8; state::GAME_ID];
+        let Some(m) = &self.hle.meta else { return id };
+        let fnv = |s: &str| s.bytes().fold(0xCBF2_9CE4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01B3));
+        for (at, len, src) in [(0, 10, m.product.as_bytes()), (10, 6, m.version.as_bytes())] {
+            let n = src.len().min(len);
+            id[at..at + n].copy_from_slice(&src[..n]);
+        }
+        id[16..24].copy_from_slice(&fnv(&m.device_info).to_le_bytes());
+        id[24..].copy_from_slice(&fnv(&m.title).to_le_bytes());
+        id
+    }
+
+    /// The machine as a save state (`state`), taken between fields: the CPU, the memories and
+    /// devices, the HLE's open requests and the drive's lid, the field count. Not the disc, the
+    /// flash or the VMUs (the apps keep those), not host inputs, not diagnostics.
+    pub fn save_state(&self) -> Vec<u8> {
+        use state::{Field, Writer};
+        let mut w = Writer::new();
+        w.bytes(state::MAGIC);
+        state::VERSION.put(&mut w);
+        self.game_id().put(&mut w);
+        w.section(b"SH4 ", |w| self.cpu.put(w));
+        w.section(b"BUS ", |w| self.bus.put(w));
+        w.section(b"HLE ", |w| self.hle.put(w));
+        w.section(b"MISC", |w| self.field.put(w));
+        w.buf
+    }
+
+    /// Loads a save state. One from another version or disc, or that does not parse whole, is
+    /// refused and the machine left as it was.
+    pub fn load_state(&mut self, data: &[u8]) -> Result<(), state::StateError> {
+        let backup = self.save_state();
+        match self.load_unchecked(data) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                self.load_unchecked(&backup).expect("the machine's own state loads");
+                Err(e)
+            }
+        }
+    }
+
+    fn load_unchecked(&mut self, data: &[u8]) -> Result<(), state::StateError> {
+        use state::{Field, Reader, StateError};
+        let mut r = Reader::new(data);
+        if r.take(8).map_err(|_| StateError::NotAState)? != state::MAGIC {
+            return Err(StateError::NotAState);
+        }
+        let mut version = 0u32;
+        version.get(&mut r)?;
+        if version != state::VERSION {
+            return Err(StateError::Version(version));
+        }
+        let mut id = [0u8; state::GAME_ID];
+        id.get(&mut r)?;
+        if id != self.game_id() {
+            return Err(StateError::OtherGame(id));
+        }
+        r.section(b"SH4 ", |r| self.cpu.get(r))?;
+        r.section(b"BUS ", |r| self.bus.get(r))?;
+        r.section(b"HLE ", |r| self.hle.get(r))?;
+        r.section(b"MISC", |r| self.field.get(r))?;
+        if !r.done() {
+            return Err(StateError::Short);
+        }
+        Ok(())
     }
 
     /// The text our programs sent through the SCIF.
