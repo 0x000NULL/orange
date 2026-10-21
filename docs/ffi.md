@@ -59,7 +59,8 @@ doesn't match is `FB_ERR_ROM` with `*read_error = false`. On `FB_ERR_ROM` the ou
   trimmed (Peach's v1.8 rule (a)). An empty product number: `dc-<FNV-1a 64 of IP.BIN's 256-byte
   header, 16 hex>` (19 bytes). One id for every disc of a game where IP.BIN gives them one product
   number.
-- `title`: IP.BIN's software name (offset 80h, 128 bytes), trailing spaces trimmed.
+- `title`: IP.BIN's software name (offset 80h, 128 bytes), padding (spaces or NULs) trimmed
+  from both ends. The product number is trimmed the same way first.
 - `areas`: the area symbols (offset 30h) as a bit set, Peach's values for the same letters:
   1 U, 2 J, 8 E.
 
