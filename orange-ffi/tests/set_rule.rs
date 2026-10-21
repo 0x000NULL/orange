@@ -75,12 +75,16 @@ fn a_real_set_swaps_both_ways() {
     }
     println!("disc 1 running: game_id/disc_id {:?}", ids(c));
     let f2 = [discs[1].file()];
+    let one = ids(c);
     let to2 = unsafe { fb_orange_set_disc(c, f2.as_ptr(), 1) };
     println!("set_disc(disc 1 -> disc 2): {to2:?}; now {:?}", ids(c));
+    assert_eq!(to2, FbStatus::Ok, "rule (c) takes the set");
+    assert_ne!(ids(c).1, one.1, "each disc its own disc_id");
     for _ in 0..61 {
         unsafe { fb_orange_run_frame(c) };
     }
     let to1 = unsafe { fb_orange_set_disc(c, f1.as_ptr(), 1) };
     println!("set_disc(disc 2 -> disc 1): {to1:?}; now {:?}", ids(c));
+    assert_eq!((to1, ids(c)), (FbStatus::Ok, one), "and back");
     unsafe { fb_orange_destroy(c) };
 }

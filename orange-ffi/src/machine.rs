@@ -136,23 +136,29 @@ fn digits(s: &[u8], at: usize) -> Option<(u32, usize)> {
     Some((v, end))
 }
 
+/// IP.BIN's device information (20h, ip0000.bin.html): "a four digit hexadecimal number" (a CRC
+/// on the product number and version), a separator, "GD-ROM", then "x/y", disc x of y (1 or 2
+/// digits each). Our own images write "CD-ROM" there, taken the same way. (0, None) when it doesn't
+/// read so.
+pub fn disc_of(device_info: &str) -> (u32, Option<u32>) {
+    let dev = trim(device_info).as_bytes();
+    let rest = if dev.len() > 5 && dev[..4].iter().all(u8::is_ascii_hexdigit) { &dev[5..] } else { dev };
+    let Some(rest) = rest.strip_prefix(b"GD-ROM").or_else(|| rest.strip_prefix(b"CD-ROM")) else { return (0, None) };
+    match digits(rest, 0) {
+        Some((x, e)) if e <= 2 && rest.get(e) == Some(&b'/') => match digits(rest, e + 1) {
+            Some((y, e2)) if e2 - e - 1 <= 2 => (x, Some(y)),
+            _ => (0, None),
+        },
+        _ => (0, None),
+    }
+}
+
 /// game_id, title, disc_id and rule (c)'s fields from IP.BIN.
 pub fn identity(m: &ipbin::Meta, header: &[u8]) -> Identity {
     let game_id = game_id(trim(&m.product), header);
     // printable ASCII kept, anything else U+FFFD (Peach's rule), padding trimmed
     let title: String = trim(&m.title).chars().map(|c| if c == ' ' || c.is_ascii_graphic() { c } else { '\u{FFFD}' }).collect();
-    // "GD-ROMx/y" at 20h: x the disc, y the set's size (1 or 2 digits each)
-    let dev = trim(&m.device_info).as_bytes().to_vec();
-    let (disc, set_size) = match dev.strip_prefix(b"GD-ROM") {
-        Some(rest) => match digits(rest, 0) {
-            Some((x, e)) if e <= 2 && rest.get(e) == Some(&b'/') => match digits(rest, e + 1) {
-                Some((y, e2)) if e2 - e - 1 <= 2 => (x, Some(y)),
-                _ => (0, None),
-            },
-            _ => (0, None),
-        },
-        None => (0, None),
-    };
+    let (disc, set_size) = disc_of(&m.device_info);
     // "Vn.nnn" at 4Ah: its four digits
     let v = trim(&m.version).as_bytes().to_vec();
     let version = match (v.first(), v.get(2)) {
@@ -364,6 +370,17 @@ fn pad_for(p: &Port) -> Pad {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_device_information_gives_disc_and_set() {
+        assert_eq!(disc_of("5EE7 GD-ROM1/2  "), (1, Some(2)), "a real two-disc set's disc 1");
+        assert_eq!(disc_of("5EE7 GD-ROM2/2"), (2, Some(2)));
+        assert_eq!(disc_of("8B40 GD-ROM2/3"), (2, Some(3)), "ip0000.bin.html's example");
+        assert_eq!(disc_of("0000 CD-ROM1/1"), (1, Some(1)), "ours");
+        assert_eq!(disc_of("GD-ROM1/1"), (1, Some(1)));
+        assert_eq!(disc_of("junk"), (0, None));
+        assert_eq!(disc_of("5EE7 GD-ROM123/2"), (0, None));
+    }
 
     #[test]
     fn the_mask_and_axes_map_by_position_and_travel() {
