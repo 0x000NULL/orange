@@ -1,7 +1,7 @@
 //! `.cue` for GD-ROMs: one FILE per track, the areas marked by `REM SINGLE-DENSITY AREA` and
 //! `REM HIGH-DENSITY AREA` comments (the layout Redump's GD-ROM cues use). Each area's LBAs count
 //! from its own start: 0 for the single-density area, `HD_LBA` for the high-density area
-//! (provisional, see `disc`). A track starts at its INDEX 01.
+//! (observed, see `disc`). A track starts at its INDEX 01.
 
 use super::{Disc, FileTrack, HD_LBA, RAW, SECTOR, Track, bad, words};
 use std::io;

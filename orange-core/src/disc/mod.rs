@@ -4,11 +4,11 @@
 //!
 //! Addresses: an LBA is a sector number on the disc. CD frame addresses (FAD) are LBA + 150, the
 //! two-second lead-in of the CD standards (ECMA-130, and SFF-8020/MMC's MSF addressing).
-//! **Provisional (CLEAN-ROOM):** where the high-density area starts (`HD_LBA`) and which address
-//! convention a GD-ROM's ISO9660 extents use are not in an approved source yet. `.gdi` files state
-//! their track LBAs themselves; `.cue` and `.chd` need `HD_LBA`; the ISO9660 reader detects the
-//! extent convention from the root directory's own record. Both get confirmed against the exit
-//! titles at M2.
+//! Where the high-density area starts (`HD_LBA`) is observed (CLEAN-ROOM, 2026-10-21): all nine
+//! exit and spare images' own track tables, and the first disc read of a title. `.gdi` files state
+//! their track LBAs themselves; `.cue` and `.chd` need `HD_LBA`. **Provisional (CLEAN-ROOM):**
+//! which address convention a GD-ROM's ISO9660 extents use; the ISO9660 reader detects it from the
+//! root directory's own record.
 
 pub mod chd;
 pub mod cue;
@@ -27,7 +27,7 @@ pub const SECTOR: usize = 2048;
 pub const RAW: usize = 2352;
 /// FAD = LBA + 150.
 pub const FAD_OFFSET: u32 = 150;
-/// The first sector of the high-density area, as an LBA (provisional: see the module notes).
+/// The first sector of the high-density area, as an LBA (observed: see the module notes).
 pub const HD_LBA: u32 = 45000;
 
 /// Where a track's frames come from.

@@ -10,7 +10,7 @@
 //! track 2 to reach the high-density area (a .gdi's 64-frame track 2 became FRAMES:44936). A
 //! GD-ROM's tracks 1-2 are the
 //! single-density area from LBA 0; track 3 onward the high-density area from `HD_LBA`
-//! (provisional, see `disc`).
+//! (observed, see `disc`).
 
 use super::Disc;
 use std::io;
