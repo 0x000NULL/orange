@@ -824,9 +824,11 @@ fn texels16(vram: &[u8], addr: u32, w: u32, h: u32, vq: bool) -> Vec<u32> {
     out
 }
 
-/// Pre-registered (2026-10-20): for each 16-bit encoding, the mean over 4-neighbour
-/// pairs of |dR| + |dG| + |dB| (0-1 per channel, alpha excluded); the true encoding should be the
-/// smoothest. Decisive when the lowest is at most 1/1.5 of the next. Counts only; no picture.
+/// Pre-registered (2026-10-20; amended 2026-10-21): for each 16-bit
+/// encoding, the mean over 4-neighbour pairs of |dR| + |dG| + |dB| + |dA| (0-1 per channel, alpha
+/// included); the true encoding should be the smoothest. A candidate whose RGB is constant over the
+/// texture while its alpha varies is degenerate: reported, not scored. Identical decodes count as
+/// one. Decisive when the lowest is at most 1/1.5 of the next. Counts only; no picture.
 fn tex_roughness(vram: &[u8], addr: u32, w: u32, h: u32, vq: bool) -> String {
     use orange_sw::texture::Encoding;
     let t = texels16(vram, addr, w, h, vq);
@@ -835,43 +837,53 @@ fn tex_roughness(vram: &[u8], addr: u32, w: u32, h: u32, vq: bool) -> String {
         .into_iter()
         .map(|(name, e)| (name, t.iter().map(|&v| e.decode(v)).collect()))
         .collect();
-    let mut r: Vec<(String, f64)> = decodes
-        .iter()
-        .map(|(name, c)| {
-            let d = |i: usize, j: usize| (0..3).map(|k| (c[i][k] - c[j][k]).abs() as f64).sum::<f64>();
-            let (mut sum, mut n) = (0.0, 0u64);
-            for y in 0..hu {
-                for x in 0..wu {
-                    let i = y * wu + x;
-                    if x + 1 < wu {
-                        sum += d(i, i + 1);
-                        n += 1;
-                    }
-                    if y + 1 < hu {
-                        sum += d(i, i + wu);
-                        n += 1;
-                    }
+    let rough = |c: &[[f32; 4]]| {
+        let d = |i: usize, j: usize| (0..4).map(|k| (c[i][k] - c[j][k]).abs() as f64).sum::<f64>();
+        let (mut sum, mut n) = (0.0, 0u64);
+        for y in 0..hu {
+            for x in 0..wu {
+                let i = y * wu + x;
+                if x + 1 < wu {
+                    sum += d(i, i + 1);
+                    n += 1;
+                }
+                if y + 1 < hu {
+                    sum += d(i, i + wu);
+                    n += 1;
                 }
             }
-            (name.to_string(), if n == 0 { 0.0 } else { sum / n as f64 })
-        })
-        .collect();
-    let all = r.iter().map(|(n, v)| format!("{n} {v:.4}")).collect::<Vec<_>>().join(" ");
-    // candidates whose decodes are identical count as one (2026-10-20)
-    for i in (1..r.len()).rev() {
-        if let Some(j) = (0..i).find(|&j| decodes[j].1 == decodes[i].1) {
-            let name = std::mem::take(&mut r[i].0);
-            r[j].0 = format!("{}={name}", r[j].0);
-            r.remove(i);
+        }
+        if n == 0 { 0.0 } else { sum / n as f64 }
+    };
+    // RGB constant over the texture while alpha varies: the shape lives in alpha only
+    let degenerate = |c: &[[f32; 4]]| c.iter().all(|p| p[..3] == c[0][..3]) && c.iter().any(|p| p[3] != c[0][3]);
+    let mut all = Vec::new();
+    // (names, R, decode index), degenerate candidates left out
+    let mut r: Vec<(String, f64, usize)> = Vec::new();
+    let mut any_degenerate = false;
+    for (i, (name, c)) in decodes.iter().enumerate() {
+        let v = rough(c);
+        if degenerate(c) {
+            all.push(format!("{name} {v:.4} (degenerate)"));
+            any_degenerate = true;
+            continue;
+        }
+        all.push(format!("{name} {v:.4}"));
+        // candidates whose decodes are identical count as one (2026-10-20)
+        match r.iter_mut().find(|e| decodes[e.2].1 == *c) {
+            Some(e) => e.0 = format!("{}={name}", e.0),
+            None => r.push((name.to_string(), v, i)),
         }
     }
     r.sort_by(|a, b| a.1.total_cmp(&b.1));
-    // a flat texture gives 0 for every encoding: nothing to compare
+    // a flat texture gives 0 for every encoding, and one candidate left has nothing to compare; any
+    // degenerate candidate makes the RGB/alpha split ambiguous, so the texture is not judged (the
+    // second amendment, 2026-10-21)
     let verdict = match r.get(1) {
-        Some(next) if next.1 > 0.0 && r[0].1 * 1.5 <= next.1 => format!("decisive: {}", r[0].0),
+        Some(next) if !any_degenerate && next.1 > 0.0 && r[0].1 * 1.5 <= next.1 => format!("decisive: {}", r[0].0),
         _ => "inconclusive".to_string(),
     };
-    format!("{all}: {verdict}")
+    format!("{}: {verdict}", all.join(" "))
 }
 
 /// The last unimplemented instruction for `--trace`: its PC, and its opcode only inside our own
@@ -1230,6 +1242,48 @@ mod tests {
                 println!("vq control {kind} as {e}: {r}");
                 assert!(r.ends_with(&format!("decisive: {e}")), "{kind} as {e}: {r}");
             }
+        }
+    }
+
+    #[test]
+    fn an_alpha_shape_over_flat_colour_never_gives_a_wrong_verdict() {
+        // the amendments' control (pre-registered 2026-10-21): one colour, the structure only in
+        // alpha (a 1-bit shape as 1555, a 4-bit shape as 4444), plain and VQ; every verdict must be
+        // inconclusive (the second amendment: a degenerate candidate means no judgement)
+        use orange_sw::texture::{Encoding, Texture, twiddle};
+        let shape = synthetic("glyphs");
+        let ramp = synthetic("gradient");
+        type Alpha = fn([f32; 4], [f32; 4]) -> f32;
+        let cases: [(&str, Alpha); 2] = [("1555", |s, _| s[0]), ("4444", |s, g| s[0] * g[1])];
+        for (e, alpha) in cases {
+            let px = |i: usize| encode(e, [alpha(shape[i], ramp[i]), 0.9, 0.3, 0.55]);
+            // plain 128x128
+            let mut vram = vec![0u8; 8 << 20];
+            let texels: Vec<u32> = (0..128 * 128).map(px).collect();
+            upload(&mut vram, 0x10_0000, &texels);
+            let r = tex_roughness(&vram, 0x10_0000, 128, 128, false);
+            println!("alpha-shape control plain as {e}: {r}");
+            assert!(r.ends_with("inconclusive"), "plain {e}: {r}");
+            // VQ 32x32, one codebook entry per 2x2 block
+            let mut vram = vec![0u8; 8 << 20];
+            let addr = 0x10_0000u32;
+            let blocks = Texture { addr, width: 16, height: 16, encoding: Encoding::Rgb565, twiddled: true, vq: false };
+            let put = |vram: &mut Vec<u8>, at: u32, b: u8| vram[orange_core::pvr::vram64_to_32(at as usize)] = b;
+            for by in 0..16u32 {
+                for bx in 0..16u32 {
+                    let k = by * 16 + bx;
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                        let v = px((4 * (2 * by + dy) * 128 + 4 * (2 * bx + dx)) as usize);
+                        let at = addr + 8 * k + 2 * twiddle(dx, dy);
+                        put(&mut vram, at, v as u8);
+                        put(&mut vram, at + 1, (v >> 8) as u8);
+                    }
+                    put(&mut vram, addr + 2048 + blocks.index(bx, by), k as u8);
+                }
+            }
+            let r = tex_roughness(&vram, addr, 32, 32, true);
+            println!("alpha-shape control vq as {e}: {r}");
+            assert!(r.ends_with("inconclusive"), "vq {e}: {r}");
         }
     }
 
