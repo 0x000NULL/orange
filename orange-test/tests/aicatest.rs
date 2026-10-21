@@ -22,12 +22,14 @@ struct Window {
 
 fn windows(sound: &[i16]) -> Vec<Window> {
     sound
-        .chunks_exact(2 * WINDOW)
+        .as_chunks::<{ 2 * WINDOW }>()
+        .0
+        .iter()
         .map(|w| {
             let (mut left, mut right) = (0f64, 0f64);
             let mut rises = Vec::new();
             let mut prev = 0i32;
-            for (i, f) in w.chunks_exact(2).enumerate() {
+            for (i, f) in w.as_chunks::<2>().0.iter().enumerate() {
                 left += (f[0] as f64).powi(2);
                 right += (f[1] as f64).powi(2);
                 let m = f[0] as i32 + f[1] as i32;
@@ -36,11 +38,7 @@ fn windows(sound: &[i16]) -> Vec<Window> {
                 }
                 prev = m;
             }
-            let hz = if rises.len() > 2 {
-                (rises.len() - 1) as f64 * RATE / (rises[rises.len() - 1] - rises[0]) as f64
-            } else {
-                0.0
-            };
+            let hz = if rises.len() > 2 { (rises.len() - 1) as f64 * RATE / (rises[rises.len() - 1] - rises[0]) as f64 } else { 0.0 };
             Window { hz, left: (left / WINDOW as f64).sqrt(), right: (right / WINDOW as f64).sqrt() }
         })
         .collect()
