@@ -1,5 +1,5 @@
 //! CORE-ABI for the apps (`..\ios\docs\CORE-ABI.md`); M7. For now the version and the core-less
-//! disc probe (`docs/ffi.md`, "The disc probe"; basket's `docs/DISC-PROBE.md` is the rule).
+//! disc probe (`docs/ffi-v1.9.md`, "The disc probe"; basket's `docs/DISC-PROBE.md` is the rule).
 
 use orange_core::disc::{Disc, HD_LBA, RAW, ReadSeek, SECTOR, chd, cue, gdi, ipbin};
 use std::ffi::{CStr, c_char, c_void};
@@ -300,7 +300,7 @@ unsafe fn put_str(s: &str, out: *mut c_char, cap: usize) -> usize {
     s.len()
 }
 
-/// Core-less, for the library and the importers (docs/ffi.md, "The disc probe"). `files[0]` is a
+/// Core-less, for the library and the importers (docs/ffi-v1.9.md, "The disc probe"). `files[0]` is a
 /// `.gdi`, a `.cue` (the other files are its tracks, by name), a `.chd`, or a single track or
 /// image; told by content. FB_OK for a Dreamcast disc, with `game_id`, `title` (snprintf style)
 /// and `areas`; FB_ERR_ROM otherwise, with `*read_error` true when the reason was a failed read,

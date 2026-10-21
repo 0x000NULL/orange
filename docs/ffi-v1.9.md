@@ -1,9 +1,9 @@
-# Orange's C ABI for the apps (`orange-ffi`, prefix `fb_orange_`)
+# Orange's C ABI for the apps, CORE-ABI v1.9 (`orange-ffi`, prefix `fb_orange_`)
 
-Status: **draft**, M7. Only the disc probe below exists. The rest of the ABI (create, frames,
-audio, states, the VMU) is drafted at M7 for what CORE-ABI's newest revision lacks; its
-revision number is assigned with CORE-ABI. Types are CORE-ABI's: `FbFile`
-(v1.3) and `FbStatus`.
+Status: **draft**, M7. CORE-ABI **v1.9** (2026-10-21; Peach's v1.8 came first).
+Only the disc probe below exists. The rest of the ABI (create, frames, audio, states, the VMU) is
+drafted at M7 for what v1.8 lacks. Types are CORE-ABI's: `FbFile` (v1.3)
+and `FbStatus`.
 
 ## The disc probe
 
