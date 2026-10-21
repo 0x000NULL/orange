@@ -427,6 +427,8 @@ fn main() -> ExitCode {
         }
         let census = census.borrow();
         eprintln!("{census}");
+        eprintln!("{}", census.ta);
+        eprintln!("ta census: T1 {:?}", dc.bus.pvr.ta.framing);
         for (&(code, bank, addr), n) in &census.banks {
             eprintln!("tex bank code {code} bits26-21 {bank:02X} addr {addr:06X} polys {n}");
         }
@@ -718,11 +720,125 @@ struct TexCensus {
     seen: std::collections::BTreeMap<(u32, u32, u32, u32), u64>,
     /// Each texture's first polygon's first strip: (x, y, u, v) per vertex, up to four.
     first: std::collections::BTreeMap<(u32, u32, u32, u32), Vec<[f32; 4]>>,
+    /// The pvrtest TA census, rows T2-T7.
+    ta: TaCensus,
+}
+
+/// The pvrtest TA census (CLEAN-ROOM, pre-registered 2026-10-21): rows T2-T7 over every render's
+/// parsed polygons, counts only. T1 is the TA's own `framing`. Vertex rows cover kind-4 globals'
+/// 32-byte vertex layout (not sprites, not bit-6 triangles).
+#[derive(Default, Debug, PartialEq)]
+struct TaCensus {
+    /// T2: vertices, non-finite x/y/z, x in -640..1280 and y in -480..960.
+    vertices: u64,
+    nonfinite: u64,
+    in_box: u64,
+    /// T3: strips, and strips of fewer than 3 vertices.
+    strips: u64,
+    short_strips: u64,
+    /// T4: form-00 vertices over the run; form-00 polygons in the last render.
+    form00_vertices: u64,
+    form00_polys_last: u64,
+    /// T5: distinct textures (per render), and those whose span runs past video RAM's 8 MB.
+    textures: u64,
+    past_vram: u64,
+    /// T6: distinct textures with bits 31 and 26 clear that have a neighbour above them, and
+    /// those ending at or before it.
+    t6_pairs: u64,
+    t6_clear: u64,
+    /// T7: textured vertices, non-finite u/v, |u| and |v| <= 16.
+    uv: u64,
+    uv_nonfinite: u64,
+    uv_in: u64,
+}
+
+impl TaCensus {
+    fn add(&mut self, job: &orange_core::pvr::RenderJob) {
+        const VRAM: u64 = 8 << 20;
+        self.form00_polys_last = 0;
+        let mut tex = std::collections::BTreeSet::new();
+        for p in &job.polys {
+            let w0 = p.words[0];
+            if w0 >> 29 == 4 && w0 & 0x40 == 0 {
+                let form00 = w0 >> 4 & 3 == 0;
+                self.form00_polys_last += form00 as u64;
+                for s in &p.strips {
+                    self.strips += 1;
+                    self.short_strips += (s.len() < 3) as u64;
+                    for v in s {
+                        self.vertices += 1;
+                        self.form00_vertices += form00 as u64;
+                        if ![v.x, v.y, v.z].iter().all(|c| c.is_finite()) {
+                            self.nonfinite += 1;
+                        } else if (-640.0..=1280.0).contains(&v.x) && (-480.0..=960.0).contains(&v.y) {
+                            self.in_box += 1;
+                        }
+                        if p.textured {
+                            self.uv += 1;
+                            if !(v.u.is_finite() && v.v.is_finite()) {
+                                self.uv_nonfinite += 1;
+                            } else if v.u.abs() <= 16.0 && v.v.abs() <= 16.0 {
+                                self.uv_in += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            if p.textured {
+                let w = p.words[3];
+                tex.insert(((w & 0x1F_FFFF) << 3, 8u32 << (p.words[2] & 7), 8u32 << (p.words[2] >> 3 & 7), w >> 26));
+            }
+        }
+        // a texture's bytes: 16-bit texels (an upper bound for the open 4/8-bit codes), VQ as the
+        // codebook plus one index per 2x2 block, a mipmapped one through its full-size level
+        let span = |&(addr, w, h, bits): &(u32, u32, u32, u32)| -> u64 {
+            let (w, h) = (w as u64, h as u64);
+            let body = if bits & 0x10 != 0 { 2048 + w * h / 4 } else { w * h * 2 };
+            let mip = if bits & 0x20 != 0 && bits & 0x10 == 0 && w == h { orange_sw::texture::mip_offset(w as u32) as u64 } else { 0 };
+            addr as u64 + mip + body
+        };
+        for t in &tex {
+            self.textures += 1;
+            self.past_vram += (span(t) > VRAM) as u64;
+        }
+        let plain: Vec<_> = tex.iter().filter(|t| t.3 & 0x21 == 0).collect();
+        let addrs: std::collections::BTreeSet<u32> = tex.iter().map(|t| t.0).collect();
+        for t in plain {
+            if let Some(&next) = addrs.range(t.0 + 1..).next() {
+                self.t6_pairs += 1;
+                self.t6_clear += (span(t) <= next as u64) as u64;
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for TaCensus {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(
+            f,
+            "ta census: T2 vertices {} nonfinite {} in-box {} | T3 strips {} short {} | T4 form00 vertices {} form00 polys last render {} | T5 textures {} past-vram {} | T6 pairs {} clear {} | T7 uv {} nonfinite {} in-16 {}",
+            self.vertices,
+            self.nonfinite,
+            self.in_box,
+            self.strips,
+            self.short_strips,
+            self.form00_vertices,
+            self.form00_polys_last,
+            self.textures,
+            self.past_vram,
+            self.t6_pairs,
+            self.t6_clear,
+            self.uv,
+            self.uv_nonfinite,
+            self.uv_in
+        )
+    }
 }
 
 impl TexCensus {
     fn add(&mut self, job: &orange_core::pvr::RenderJob) {
         self.jobs += 1;
+        self.ta.add(job);
         self.targets.insert((job.fb_w_sof1 & 0x007F_FFFF, (job.fb_w_linestride & 0x1FF) * 8, job.height));
         for p in &job.polys {
             *self.types.entry(p.words[0]).or_default() += 1;
@@ -1359,6 +1475,38 @@ mod tests {
                 assert!(r.ends_with(&format!("decisive: {want}")), "{want} format {fmt}: {r}");
             }
         }
+    }
+
+    #[test]
+    fn the_ta_census_counts_our_own_job() {
+        // our own render job: a form-00 untextured strip of 4 (one vertex off-screen), a strip of
+        // 2, and two plain 8x8 textures 64 bytes apart (128 bytes each: the first overlaps the
+        // second) plus one whose span runs past 8 MB
+        use orange_core::pvr::{RenderJob, ta::{Poly, Vertex}};
+        let v = |x: f32, y: f32| Vertex { x, y, z: 1.0, ..Default::default() };
+        let tex = |addr: u32| Poly {
+            words: [0x8080_002A, 0, 0, addr >> 3],
+            textured: true,
+            strips: vec![vec![Vertex { u: 0.5, v: 20.0, ..v(1.0, 1.0) }; 3]],
+            ..Default::default()
+        };
+        let job = RenderJob {
+            polys: vec![
+                Poly { words: [0x8080_0002, 0, 0, 0], strips: vec![vec![v(0.0, 0.0), v(9.0, 0.0), v(0.0, 9.0), v(5000.0, 9.0)], vec![v(0.0, 0.0), v(1.0, 1.0)]], ..Default::default() },
+                tex(0x10_0000),
+                tex(0x10_0040),
+                tex(0x7F_FFC0),
+            ],
+            ..Default::default()
+        };
+        let mut c = TaCensus::default();
+        c.add(&job);
+        assert_eq!(
+            (c.vertices, c.in_box, c.strips, c.short_strips, c.form00_vertices, c.form00_polys_last),
+            (15, 14, 5, 1, 6, 1)
+        );
+        assert_eq!((c.textures, c.past_vram, c.t6_pairs, c.t6_clear), (3, 1, 2, 1));
+        assert_eq!((c.uv, c.uv_nonfinite, c.uv_in), (9, 0, 0));
     }
 
     #[test]

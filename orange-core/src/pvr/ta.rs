@@ -129,6 +129,21 @@ pub struct Ta {
     /// one is to be reviewed, not silently consumed; diagnostics, never cleared).
     pub bit0_globals: u64,
     pub bit0_unreviewed: u64,
+    /// The pvrtest TA census's row T1 (CLEAN-ROOM, pre-registered 2026-10-21; counts only, never
+    /// cleared, no effect on parsing).
+    pub framing: Framing,
+}
+
+/// List framing as the TA saw it (row T1): each should stay 0 if word 0's kind and list fields
+/// mean what `pvr/ta.rs` records.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Framing {
+    /// Globals opening a list whose number (word 0 bits 26-24) is outside 0-4.
+    pub list_out_of_range: u64,
+    /// Vertex packets (kind 7) with no list open.
+    pub vertex_without_list: u64,
+    /// Lists still open at the next list initialisation.
+    pub unended: u64,
 }
 
 /// How a polygon type's vertices carry their colour: word 0 bits 5-4 (hypothesis, module notes).
@@ -290,6 +305,9 @@ impl Ta {
         self.kinds[(p[0] >> 29) as usize] += 1;
         match p[0] >> 29 {
             4 | 5 => {
+                if self.list.is_none() && p[0] >> 24 & 7 > 4 {
+                    self.framing.list_out_of_range += 1;
+                }
                 let list = *self.list.get_or_insert(p[0] >> 24 & 7);
                 self.strip.clear();
                 self.face = [p[4], p[5], p[6], p[7]].map(f32::from_bits);
@@ -303,6 +321,7 @@ impl Ta {
                 0
             }
             7 => {
+                self.framing.vertex_without_list += self.list.is_none() as u64;
                 self.vertex(&p);
                 0
             }
@@ -316,6 +335,7 @@ impl Ta {
 
     /// A list initialisation (TA_LIST_INIT bit 31): a new frame's packets.
     pub fn list_init(&mut self) {
+        self.framing.unended += self.list.is_some() as u64;
         self.pending.clear();
         self.packets.clear();
         self.list = None;
@@ -359,6 +379,21 @@ mod tests {
     fn vtx(end: bool, x: f32, y: f32, z: f32, argb: u32) -> [u32; 8] {
         let w0 = if end { 0xF000_0000 } else { 0xE000_0000 };
         [w0, x.to_bits(), y.to_bits(), z.to_bits(), 0, 0, argb, 0]
+    }
+
+    #[test]
+    fn the_framing_counts_flag_what_breaks_the_recorded_framing() {
+        // our own stream: a clean list counts nothing; then a vertex with no list open, a list
+        // numbered 5, and that list left open at the next initialisation count one each
+        let mut ta = Ta::default();
+        send(&mut ta, [0x8080_0002, 0, 0, 0, 0, 0, 0, 0]);
+        send(&mut ta, vtx(true, 0.0, 0.0, 1.0, !0));
+        send(&mut ta, [0; 8]);
+        assert_eq!(ta.framing, Framing::default());
+        send(&mut ta, vtx(true, 0.0, 0.0, 1.0, !0));
+        send(&mut ta, [0x8580_0002, 0, 0, 0, 0, 0, 0, 0]);
+        ta.list_init();
+        assert_eq!(ta.framing, Framing { list_out_of_range: 1, vertex_without_list: 1, unended: 1 });
     }
 
     #[test]
