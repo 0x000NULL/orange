@@ -80,9 +80,8 @@ pub struct Sh4 {
     pub last_unimplemented: Option<(u32, u16)>,
     /// SLEEP executed and no interrupt has woken the CPU since.
     pub sleeping: bool,
-    /// The first `EXC_LOG_LEN` exceptions and interrupts taken as (EXPEVT/INTEVT code, SPC)
-    /// (diagnostics).
-    /// (code, SPC, VBR at the time) of the first exceptions and interrupts (diagnostics).
+    /// The first `EXC_LOG_LEN` exceptions and interrupts taken as (EXPEVT/INTEVT code, SPC, VBR
+    /// at the time) (diagnostics).
     pub exc_log: Vec<(u32, u32, u32)>,
     /// The cache controller, the MMU, the store queues and the OC RAM.
     pub ccn: Ccn,
