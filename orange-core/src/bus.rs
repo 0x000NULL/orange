@@ -76,8 +76,10 @@ pub struct Machine {
     pub watch_skip: u64,
     /// Count only writes in `watch` (diagnostics).
     pub watch_writes_only: bool,
-    /// Writes into RAM inside `watch` as (PC, address, value), the first 256 (diagnostics).
+    /// Writes into RAM inside `watch` as (PC, address, value), the first `WATCH_WRITES` (diagnostics);
+    /// `watch_writes_total` counts them all.
     pub watch_writes: Vec<(u32, u32, u32)>,
+    pub watch_writes_total: u64,
     /// Every distinct PC that accessed a register inside `watch`, with its access count and the
     /// last value read or written (diagnostics: which code tests a status register).
     pub watch_pcs: BTreeMap<u32, (u64, u32)>,
@@ -92,6 +94,9 @@ pub struct Machine {
     /// When set, every data read (instruction fetches excluded) by physical address, with its
     /// count and the last value read (the stall census, 2026-10-21; runtime values only).
     pub hot_reads: Option<HashMap<u32, (u64, u32)>>,
+    /// When set, data reads of the system area (8C000000h-8C00FFFFh) against the state our HLE
+    /// boot left (the stall census, group A, 2026-10-21; runtime values only).
+    pub sys_reads: Option<Box<SysReads>>,
     /// True while the CPU fetches an instruction, so `hot_reads` counts data only.
     fetching: bool,
 }
@@ -154,6 +159,8 @@ impl Machine {
             ta_dump: None,
             aram_reads: None,
             hot_reads: None,
+            sys_reads: None,
+            watch_writes_total: 0,
             fetching: false,
         }
     }
@@ -513,6 +520,22 @@ macro_rules! access {
                         self.log_access(0x0C00_0000 | o as u32, None);
                     }
                     let v = get(&self.ram, o);
+                    if !self.fetching
+                        && o < SYS_AREA
+                        && let Some(t) = self.sys_reads.as_mut()
+                    {
+                        let unwritten = !(0..$n).any(|i| t.written[o + i]);
+                        let boot = get(&t.boot, o) as u32;
+                        let e = t.words.entry((o as u32, $n)).or_insert(SysWord {
+                            reads: 0,
+                            first: v as u32,
+                            last: 0,
+                            boot,
+                            read_before_write: unwritten,
+                        });
+                        e.reads += 1;
+                        e.last = v as u32;
+                    }
                     if self.watch.is_some() {
                         // a watched RAM read freezes the PC ring too (not counted with `:w`), and
                         // is counted per reading PC (`watch_pcs`), as register accesses are. A watch
@@ -544,11 +567,21 @@ macro_rules! access {
                     put(&mut self.ram, o);
                     if let Some((lo, hi)) = self.watch {
                         let p = 0x0C00_0000 | o as u32;
-                        if (lo..=hi).contains(&p) && self.watch_writes.len() < 256 {
-                            self.watch_writes.push((self.watch_pc, p, v as u32));
+                        if (lo..=hi).contains(&p) {
+                            self.watch_writes_total += 1;
+                            if self.watch_writes.len() < WATCH_WRITES {
+                                self.watch_writes.push((self.watch_pc, p, v as u32));
+                            }
                         }
                         // a RAM write is a hit too, so the PC ring freezes after it
                         self.watch_access(p, Some(v as u32));
+                    }
+                    if o < SYS_AREA
+                        && let Some(t) = self.sys_reads.as_mut()
+                    {
+                        for i in 0..$n {
+                            t.written[o + i] = true;
+                        }
                     }
                 }
                 Target::Vram(o) => put(&mut self.vram, o),
@@ -568,6 +601,39 @@ macro_rules! access {
             }
         }
     };
+}
+
+/// The system area `sys_reads` covers: 8C000000h-8C00FFFFh.
+pub const SYS_AREA: usize = 0x1_0000;
+/// The most RAM writes inside `watch` kept with their PCs.
+pub const WATCH_WRITES: usize = 4096;
+
+/// One system-area word as a title read it (`sys_reads`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SysWord {
+    pub reads: u64,
+    pub first: u32,
+    pub last: u32,
+    /// What our HLE boot left there (the snapshot).
+    pub boot: u32,
+    /// No write by the title touched it before its first read.
+    pub read_before_write: bool,
+}
+
+/// The system-area read tracker: the boot's snapshot, which bytes the title has written, and the
+/// words read by (offset, width).
+pub struct SysReads {
+    pub boot: Vec<u8>,
+    pub written: Vec<bool>,
+    pub words: BTreeMap<(u32, usize), SysWord>,
+}
+
+impl Machine {
+    /// Starts `sys_reads` from RAM as it stands (call before the first instruction).
+    pub fn start_sys_reads(&mut self) {
+        self.sys_reads =
+            Some(Box::new(SysReads { boot: self.ram[..SYS_AREA].to_vec(), written: vec![false; SYS_AREA], words: BTreeMap::new() }));
+    }
 }
 
 impl Machine {
@@ -606,6 +672,23 @@ impl Bus for Machine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sys_reads_compare_with_the_boot_snapshot_and_title_writes() {
+        let mut m = Machine::new();
+        m.write32(0x8C00_0010, 0x1234);
+        m.start_sys_reads();
+        m.read32(0x8C00_0010); // boot left 1234h, read before any write
+        m.read32(0x8C00_0020); // boot left 0, read before any write: the gap kind
+        m.write32(0x8C00_0030, 5);
+        m.read32(0x8C00_0030); // written first
+        m.fetch16(0x8C00_0040); // a fetch, not counted
+        let w = &m.sys_reads.as_ref().unwrap().words;
+        assert_eq!(w[&(0x10, 4)], SysWord { reads: 1, first: 0x1234, last: 0x1234, boot: 0x1234, read_before_write: true });
+        assert_eq!(w[&(0x20, 4)], SysWord { reads: 1, first: 0, last: 0, boot: 0, read_before_write: true });
+        assert_eq!(w[&(0x30, 4)], SysWord { reads: 1, first: 5, last: 5, boot: 0, read_before_write: false });
+        assert_eq!(w.len(), 3);
+    }
 
     #[test]
     fn hot_reads_count_data_reads_but_not_instruction_fetches() {

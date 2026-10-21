@@ -184,7 +184,7 @@ impl Dreamcast {
                     Some("--pcs-enter")
                 } else if r.after_hit > PcRing::AFTER_HIT {
                     Some("the watch hit")
-                } else if r.freeze_on_exception && self.cpu.exc_log.iter().any(|&(code, _)| r.exception_code.is_none_or(|c| c == code)) {
+                } else if r.freeze_on_exception && self.cpu.exc_log.iter().any(|&(code, _, _)| r.exception_code.is_none_or(|c| c == code)) {
                     Some("an exception")
                 } else {
                     None

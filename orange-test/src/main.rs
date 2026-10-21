@@ -38,6 +38,8 @@ fn main() -> ExitCode {
     let mut tex_layout: Vec<(u32, u32, u32, Option<[u32; 4]>)> = Vec::new();
     let mut co_resident: Option<(u32, u32)> = None;
     let mut hot_from: Option<u32> = None;
+    let mut vectors = false;
+    let mut sys_reads = false;
     let mut tex_b26: Vec<(u32, u32, u32, PathBuf)> = Vec::new();
     let mut tex_clut = false;
     let mut shot: Option<PathBuf> = None;
@@ -216,6 +218,11 @@ fn main() -> ExitCode {
                 Some(t) => tex_layout.push(t),
                 None => return usage("--tex-layout needs ADDR:WxH[:X0-X1,Y0-Y1] (hex address, texel region)"),
             },
+            // the VBR at each logged exception, and the words at VBR + 100h, + 400h, + 600h at the
+            // end (the stall census, group A; runtime values only)
+            "--vectors" => vectors = true,
+            // the system area's data reads against what our boot left there (group A)
+            "--sys-reads" => sys_reads = true,
             // N -> every data read by address from field N on, with counts and the last value
             // (the stall census, 2026-10-21; instruction fetches excluded; runtime values only)
             "--hot-reads" => match args.next().and_then(|v| v.parse::<u32>().ok()) {
@@ -388,6 +395,9 @@ fn main() -> ExitCode {
     }
     if let Some((lo, hi)) = arm_watch {
         dc.bus.aica.arm_watch = Some(orange_core::aica::ArmWatch { lo, hi, ..Default::default() });
+    }
+    if sys_reads {
+        dc.bus.start_sys_reads();
     }
     let t0 = std::time::Instant::now();
     let c0 = dc.cpu.cycles;
@@ -566,7 +576,7 @@ fn main() -> ExitCode {
             }
         }
         eprintln!("mailbox: {:?}", dc.mailbox());
-        let ex: Vec<String> = dc.cpu.exc_log.iter().map(|(c, spc)| format!("{c:03X}@{spc:08X}")).collect();
+        let ex: Vec<String> = dc.cpu.exc_log.iter().map(|(c, spc, _)| format!("{c:03X}@{spc:08X}")).collect();
         eprintln!("exceptions (first {}): {}", ex.len(), ex.join(" "));
         let o = &dc.bus.onchip;
         eprintln!(
@@ -612,6 +622,45 @@ fn main() -> ExitCode {
         let at = region.map_or(String::new(), |[x0, x1, y0, y1]| format!(" region {x0}-{x1},{y0}-{y1}"));
         eprintln!("tex-layout {addr:06X} {w}x{h}{at}: distinct {n}{} | {r}", if n <= 2 { " (binary-like: void)" } else { "" });
     }
+    if vectors {
+        let mut seen = std::collections::BTreeSet::new();
+        for &(c, spc, vbr) in &dc.cpu.exc_log {
+            if seen.insert(c) {
+                eprintln!("vectors: first {c:03X}@{spc:08X} with vbr {vbr:08X}");
+            }
+        }
+        let mut vbrs: Vec<u32> = dc.cpu.exc_log.iter().map(|e| e.2).collect();
+        vbrs.push(dc.cpu.vbr);
+        vbrs.sort();
+        vbrs.dedup();
+        // these reads are the tool's, not the title's: keep them out of the read counts
+        let (hot, sys) = (dc.bus.hot_reads.take(), dc.bus.sys_reads.take());
+        for vbr in vbrs {
+            for off in [0x100u32, 0x400, 0x600] {
+                let words: Vec<u32> = (0..16).map(|i| dc.bus.peek32(vbr + off + 4 * i)).collect();
+                let zero = words.iter().all(|&w| w == 0);
+                let hex: Vec<String> = words.iter().map(|w| format!("{w:08X}")).collect();
+                eprintln!("vectors: vbr {vbr:08X} +{off:03X}{}: {}", if zero { " ALL ZERO" } else { "" }, hex.join(" "));
+            }
+        }
+        (dc.bus.hot_reads, dc.bus.sys_reads) = (hot, sys);
+    }
+    if let Some(t) = &dc.bus.sys_reads {
+        let gap: Vec<_> = t.words.iter().filter(|(_, w)| w.read_before_write && w.boot == 0).collect();
+        eprintln!("sys reads: {} words read; {} read before any write where our boot left 0", t.words.len(), gap.len());
+        for (&(o, n), w) in &t.words {
+            eprintln!(
+                "sys read {:08X} w{n} x{} first {:08X} last {:08X} boot {:08X}{}{}",
+                0x8C00_0000 + o,
+                w.reads,
+                w.first,
+                w.last,
+                w.boot,
+                if w.read_before_write { " read-before-write" } else { "" },
+                if w.read_before_write && w.boot == 0 { " GAP" } else { "" }
+            );
+        }
+    }
     if let Some(h) = &dc.bus.hot_reads {
         // the 24 most-read addresses, by count
         let mut v: Vec<(&u32, &(u64, u32))> = h.iter().collect();
@@ -632,7 +681,11 @@ fn main() -> ExitCode {
     }
     for &(addr, w, h, vq) in &tex_words {
         let n = distinct_words(&dc.bus.vram, addr, w, h, vq);
-        eprintln!("tex-words {addr:06X} {w}x{h}{}: distinct {n}{}", if vq { " vq" } else { "" }, if n <= 2 { " (binary-like)" } else { "" });
+        eprintln!(
+            "tex-words {addr:06X} {w}x{h}{}: distinct {n}{}",
+            if vq { " vq" } else { "" },
+            if n <= 2 { " (binary-like)" } else { "" }
+        );
     }
     if tex_clut {
         // every code-5/6 texture, once per word-3 bits 31-21 it was drawn with, with the palette
@@ -684,6 +737,9 @@ fn main() -> ExitCode {
         for (pc, o, v) in &w.writes {
             eprintln!("arm write {:08X} = {v:08X} by arm pc {pc:08X}", 0x0080_0000 + o);
         }
+    }
+    if dc.bus.watch.is_some() {
+        eprintln!("watch writes: {} in all, {} kept", dc.bus.watch_writes_total, dc.bus.watch_writes.len());
     }
     for (pc, a, v) in &dc.bus.watch_writes {
         eprintln!("watch write {a:08X} = {v:08X} by {pc:08X}");
@@ -991,8 +1047,11 @@ ta census: T2' off-box {} explained {} | wholly-off strips {} spanning {}",
             self.off_box, self.off_box_explained, self.wholly_off, self.wholly_off_spanning
         )?;
         for s in &self.unexplained {
-            write!(f, "
-ta census: T2' unexplained strip {s:?}")?;
+            write!(
+                f,
+                "
+ta census: T2' unexplained strip {s:?}"
+            )?;
         }
         Ok(())
     }
@@ -1150,7 +1209,12 @@ fn layout_verdict(vram: &[u8], addr: u32, w: u32, h: u32, region: Option<[u32; 4
         } else {
             None
         };
-        parts.push(format!("{name} T0 {ra:.4}{} L1 {rb:.4}{} -> {}", if da { " (d)" } else { "" }, if db { " (d)" } else { "" }, vote.unwrap_or("-")));
+        parts.push(format!(
+            "{name} T0 {ra:.4}{} L1 {rb:.4}{} -> {}",
+            if da { " (d)" } else { "" },
+            if db { " (d)" } else { "" },
+            vote.unwrap_or("-")
+        ));
         votes.push(vote);
     }
     let verdict = match votes[0] {
@@ -1730,7 +1794,10 @@ mod tests {
         // our own render job: a form-00 untextured strip of 4 (one vertex off-screen), a strip of
         // 2, and two plain 8x8 textures 64 bytes apart (128 bytes each: the first overlaps the
         // second) plus one whose span runs past 8 MB
-        use orange_core::pvr::{RenderJob, ta::{Poly, Vertex}};
+        use orange_core::pvr::{
+            RenderJob,
+            ta::{Poly, Vertex},
+        };
         let v = |x: f32, y: f32| Vertex { x, y, z: 1.0, ..Default::default() };
         let tex = |addr: u32| Poly {
             words: [0x8080_002A, 0, 0, addr >> 3],
@@ -1740,7 +1807,11 @@ mod tests {
         };
         let job = RenderJob {
             polys: vec![
-                Poly { words: [0x8080_0002, 0, 0, 0], strips: vec![vec![v(0.0, 0.0), v(9.0, 0.0), v(0.0, 9.0), v(5000.0, 9.0)], vec![v(0.0, 0.0), v(1.0, 1.0)]], ..Default::default() },
+                Poly {
+                    words: [0x8080_0002, 0, 0, 0],
+                    strips: vec![vec![v(0.0, 0.0), v(9.0, 0.0), v(0.0, 9.0), v(5000.0, 9.0)], vec![v(0.0, 0.0), v(1.0, 1.0)]],
+                    ..Default::default()
+                },
                 tex(0x10_0000),
                 tex(0x10_0040),
                 tex(0x7F_FFC0),
@@ -1749,10 +1820,7 @@ mod tests {
         };
         let mut c = TaCensus::default();
         c.add(&job);
-        assert_eq!(
-            (c.vertices, c.in_box, c.strips, c.short_strips, c.form00_vertices, c.form00_polys_last),
-            (15, 14, 5, 1, 6, 1)
-        );
+        assert_eq!((c.vertices, c.in_box, c.strips, c.short_strips, c.form00_vertices, c.form00_polys_last), (15, 14, 5, 1, 6, 1));
         assert_eq!((c.textures, c.past_vram, c.t6_pairs, c.t6_clear), (3, 1, 2, 1));
         assert_eq!((c.uv, c.uv_nonfinite, c.uv_in), (9, 0, 0));
         // T2': the one off-box vertex (x 5000) shares its strip with in-box ones
@@ -1804,10 +1872,15 @@ mod tests {
                             } else {
                                 // blocks in raster order, each its four texels in true colour
                                 let (bw, bh) = (w / 2, h / 2);
-                                let block = |bx: u32, by: u32| [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dy)| px(2 * bx + dx, 2 * by + dy));
-                                let all: Vec<[[f32; 4]; 4]> = (0..bh).flat_map(|by| (0..bw).map(move |bx| (bx, by))).map(|(bx, by)| block(bx, by)).collect();
-                                let book: Vec<[[f32; 4]; 4]> = if all.len() <= 256 { all.clone() } else { all.iter().step_by(2).take(256).copied().collect() };
-                                let dist = |a: &[[f32; 4]; 4], b: &[[f32; 4]; 4]| -> f32 { (0..4).map(|i| (0..4).map(|c| (a[i][c] - b[i][c]).abs()).sum::<f32>()).sum() };
+                                let block =
+                                    |bx: u32, by: u32| [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dy)| px(2 * bx + dx, 2 * by + dy));
+                                let all: Vec<[[f32; 4]; 4]> =
+                                    (0..bh).flat_map(|by| (0..bw).map(move |bx| (bx, by))).map(|(bx, by)| block(bx, by)).collect();
+                                let book: Vec<[[f32; 4]; 4]> =
+                                    if all.len() <= 256 { all.clone() } else { all.iter().step_by(2).take(256).copied().collect() };
+                                let dist = |a: &[[f32; 4]; 4], b: &[[f32; 4]; 4]| -> f32 {
+                                    (0..4).map(|i| (0..4).map(|c| (a[i][c] - b[i][c]).abs()).sum::<f32>()).sum()
+                                };
                                 for (k, entry) in book.iter().enumerate() {
                                     for (i, (dx, dy)) in [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().enumerate() {
                                         put16(&mut vram, addr + 8 * k as u32 + 2 * twiddle(dx, dy), encode(e, entry[i]));
@@ -1821,7 +1894,8 @@ mod tests {
                                             (by * bw + bx) as usize
                                         } else {
                                             // the least distance, ties to the lowest entry
-                                            (0..book.len()).fold(0, |best, k| if dist(b, &book[k]) < dist(b, &book[best]) { k } else { best })
+                                            (0..book.len())
+                                                .fold(0, |best, k| if dist(b, &book[k]) < dist(b, &book[best]) { k } else { best })
                                         };
                                         put(&mut vram, addr + 2048 + idx.index(bx, by), k as u8);
                                     }
@@ -1839,7 +1913,9 @@ mod tests {
                             }
                         }
                     }
-                    println!("size-matched tally {w}x{h} {form} {e}: correct {right} wrong {wrong} inconclusive {inc} merged {merged} of 15");
+                    println!(
+                        "size-matched tally {w}x{h} {form} {e}: correct {right} wrong {wrong} inconclusive {inc} merged {merged} of 15"
+                    );
                 }
             }
         }
@@ -1874,7 +1950,9 @@ mod tests {
                 for y in 0..h {
                     for x in 0..w {
                         let (fx, fy) = at(x, y);
-                        let ch = |c: usize| 0.5 + waves[3 * c..3 * c + 3].iter().map(|[a, b, p]| 0.15 * (tau * (a * fx + b * fy) + p).sin()).sum::<f32>();
+                        let ch = |c: usize| {
+                            0.5 + waves[3 * c..3 * c + 3].iter().map(|[a, b, p]| 0.15 * (tau * (a * fx + b * fy) + p).sin()).sum::<f32>()
+                        };
                         let (cr, cg, cb) = (ch(0), ch(1), ch(2));
                         out.push([1.0, cr + 0.03 * (r() - 0.5), cg + 0.03 * (r() - 0.5), cb + 0.03 * (r() - 0.5)]);
                     }
@@ -1959,10 +2037,13 @@ mod tests {
         }
         let (bw, bh) = (w / 2, h / 2);
         let quad = [(0, 0), (1, 0), (0, 1), (1, 1)];
-        let all: Vec<[[f32; 4]; 4]> =
-            (0..bh).flat_map(|by| (0..bw).map(move |bx| (bx, by))).map(|(bx, by)| quad.map(|(dx, dy)| px(2 * bx + dx, 2 * by + dy))).collect();
+        let all: Vec<[[f32; 4]; 4]> = (0..bh)
+            .flat_map(|by| (0..bw).map(move |bx| (bx, by)))
+            .map(|(bx, by)| quad.map(|(dx, dy)| px(2 * bx + dx, 2 * by + dy)))
+            .collect();
         let book: Vec<[[f32; 4]; 4]> = if all.len() <= 256 { all.clone() } else { all.iter().step_by(2).take(256).copied().collect() };
-        let dist = |a: &[[f32; 4]; 4], b: &[[f32; 4]; 4]| -> f32 { (0..4).map(|i| (0..4).map(|c| (a[i][c] - b[i][c]).abs()).sum::<f32>()).sum() };
+        let dist =
+            |a: &[[f32; 4]; 4], b: &[[f32; 4]; 4]| -> f32 { (0..4).map(|i| (0..4).map(|c| (a[i][c] - b[i][c]).abs()).sum::<f32>()).sum() };
         for (k, entry) in book.iter().enumerate() {
             for (i, (dx, dy)) in quad.into_iter().enumerate() {
                 put16(&mut vram, addr + 8 * k as u32 + 2 * twiddle(dx, dy), encode(e, entry[i]));

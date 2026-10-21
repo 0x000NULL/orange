@@ -82,7 +82,8 @@ pub struct Sh4 {
     pub sleeping: bool,
     /// The first `EXC_LOG_LEN` exceptions and interrupts taken as (EXPEVT/INTEVT code, SPC)
     /// (diagnostics).
-    pub exc_log: Vec<(u32, u32)>,
+    /// (code, SPC, VBR at the time) of the first exceptions and interrupts (diagnostics).
+    pub exc_log: Vec<(u32, u32, u32)>,
     /// The cache controller, the MMU, the store queues and the OC RAM.
     pub ccn: Ccn,
     next_pc: u32,
@@ -149,7 +150,7 @@ impl Sh4 {
     fn exception_to<B: Bus>(&mut self, _bus: &mut B, code: u32, spc: u32, offset: u32) {
         self.ccn.expevt = code;
         if self.exc_log.len() < EXC_LOG_LEN {
-            self.exc_log.push((code, spc));
+            self.exc_log.push((code, spc, self.vbr));
         }
         if code == 0x140 {
             self.next_pc = 0xA000_0000;
@@ -168,7 +169,7 @@ impl Sh4 {
     pub fn interrupt(&mut self, code: u32) {
         self.ccn.intevt = code;
         if self.exc_log.len() < EXC_LOG_LEN {
-            self.exc_log.push((code, self.pc));
+            self.exc_log.push((code, self.pc, self.vbr));
         }
         self.spc = self.pc;
         self.ssr = self.sr;
