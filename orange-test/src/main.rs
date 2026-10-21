@@ -329,7 +329,10 @@ fn main() -> ExitCode {
         }
     };
     if trace && let Some(m) = &dc.hle.meta {
-        eprintln!("IP.BIN: {:?} boot file {:?} areas {:?}", m.title, m.boot_file, m.areas);
+        eprintln!(
+            "IP.BIN: {:?} boot file {:?} areas {:?} product {:?} device {:?} version {:?} maker {:?}",
+            m.title, m.boot_file, m.areas, m.product, m.device_info, m.version, m.maker_id
+        );
     }
     if ta_dump.is_some() {
         dc.bus.ta_dump = Some(Vec::new());
