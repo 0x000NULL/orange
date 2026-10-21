@@ -37,6 +37,7 @@ fn main() -> ExitCode {
     let mut tex_words: Vec<(u32, u32, u32, bool)> = Vec::new();
     let mut tex_layout: Vec<(u32, u32, u32, Option<[u32; 4]>)> = Vec::new();
     let mut co_resident: Option<(u32, u32)> = None;
+    let mut hot_from: Option<u32> = None;
     let mut tex_b26: Vec<(u32, u32, u32, PathBuf)> = Vec::new();
     let mut tex_clut = false;
     let mut shot: Option<PathBuf> = None;
@@ -215,6 +216,12 @@ fn main() -> ExitCode {
                 Some(t) => tex_layout.push(t),
                 None => return usage("--tex-layout needs ADDR:WxH[:X0-X1,Y0-Y1] (hex address, texel region)"),
             },
+            // N -> every data read by address from field N on, with counts and the last value
+            // (the stall census, 2026-10-21; instruction fetches excluded; runtime values only)
+            "--hot-reads" => match args.next().and_then(|v| v.parse::<u32>().ok()) {
+                Some(n) => hot_from = Some(n),
+                None => return usage("--hot-reads needs a field number"),
+            },
             // A,B -> renders whose polygons draw both texture addresses (the bit-26 test's
             // co-residency step; counts only)
             "--co-resident" => match args.next().and_then(|v| {
@@ -386,6 +393,9 @@ fn main() -> ExitCode {
     let c0 = dc.cpu.cycles;
     for n in 1..=frames {
         dc.bus.maple.pressed = presses.iter().filter(|(_, from, to)| (*from..=*to).contains(&n)).fold(0, |m, (b, _, _)| m | b);
+        if hot_from == Some(n) {
+            dc.bus.hot_reads = Some(Default::default());
+        }
         if n == census_from {
             *census.borrow_mut() = TexCensus { pair: co_resident, ..Default::default() };
         }
@@ -602,6 +612,20 @@ fn main() -> ExitCode {
         let at = region.map_or(String::new(), |[x0, x1, y0, y1]| format!(" region {x0}-{x1},{y0}-{y1}"));
         eprintln!("tex-layout {addr:06X} {w}x{h}{at}: distinct {n}{} | {r}", if n <= 2 { " (binary-like: void)" } else { "" });
     }
+    if let Some(h) = &dc.bus.hot_reads {
+        // the 24 most-read addresses, by count
+        let mut v: Vec<(&u32, &(u64, u32))> = h.iter().collect();
+        v.sort_by(|a, b| b.1.0.cmp(&a.1.0).then(a.0.cmp(b.0)));
+        eprintln!("hot reads from field {}: {} addresses", hot_from.unwrap_or(0), v.len());
+        for (a, (n, last)) in v.iter().take(24) {
+            eprintln!("hot read {a:08X} x{n} last {last:08X}");
+        }
+    }
+    let m = dc.bus.holly.mask;
+    eprintln!(
+        "holly masks level 2 {:08X} {:08X} {:08X} level 4 {:08X} {:08X} {:08X} level 6 {:08X} {:08X} {:08X}",
+        m[0][0], m[0][1], m[0][2], m[1][0], m[1][1], m[1][2], m[2][0], m[2][1], m[2][2]
+    );
     if let Some((a, b)) = co_resident {
         let c = census.borrow().pair_counts;
         eprintln!("co-resident {a:06X} {b:06X}: renders drawing the first {} the second {} both {}", c[0], c[1], c[2]);

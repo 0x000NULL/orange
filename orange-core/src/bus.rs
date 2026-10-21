@@ -89,6 +89,11 @@ pub struct Machine {
     /// When set, the SH-4's (and its DMAC's) reads of sound RAM by address (diagnostics: which
     /// word a title polls).
     pub aram_reads: Option<HashMap<u32, u64>>,
+    /// When set, every data read (instruction fetches excluded) by physical address, with its
+    /// count and the last value read (the stall census, 2026-10-21; runtime values only).
+    pub hot_reads: Option<HashMap<u32, (u64, u32)>>,
+    /// True while the CPU fetches an instruction, so `hot_reads` counts data only.
+    fetching: bool,
 }
 
 /// One address's accesses in `Machine::access_log`.
@@ -148,6 +153,8 @@ impl Machine {
             watch_pc: 0,
             ta_dump: None,
             aram_reads: None,
+            hot_reads: None,
+            fetching: false,
         }
     }
 
@@ -483,9 +490,21 @@ impl Machine {
 }
 
 macro_rules! access {
-    ($read:ident, $write:ident, $t:ty, $n:expr) => {
+    ($read:ident, $read_inner:ident, $write:ident, $t:ty, $n:expr) => {
         #[inline]
-        fn $read(&mut self, addr: u32) -> $t {
+        pub fn $read(&mut self, addr: u32) -> $t {
+            let v = self.$read_inner(addr);
+            if !self.fetching
+                && let Some(h) = self.hot_reads.as_mut()
+            {
+                let e = h.entry(addr & 0x1FFF_FFFF).or_default();
+                e.0 += 1;
+                e.1 = v as u32;
+            }
+            v
+        }
+        #[inline]
+        fn $read_inner(&mut self, addr: u32) -> $t {
             let get = |m: &[u8], o: usize| <$t>::from_le_bytes(m[o..o + $n].try_into().unwrap());
             match Self::decode(addr) {
                 Target::Ram(o) => {
@@ -518,7 +537,7 @@ macro_rules! access {
             }
         }
         #[inline]
-        fn $write(&mut self, addr: u32, v: $t) {
+        pub fn $write(&mut self, addr: u32, v: $t) {
             let put = |m: &mut [u8], o: usize| m[o..o + $n].copy_from_slice(&v.to_le_bytes());
             match Self::decode(addr) {
                 Target::Ram(o) => {
@@ -551,15 +570,54 @@ macro_rules! access {
     };
 }
 
+impl Machine {
+    access!(read8, read8_inner, write8, u8, 1);
+    access!(read16, read16_inner, write16, u16, 2);
+    access!(read32, read32_inner, write32, u32, 4);
+}
+
 impl Bus for Machine {
-    access!(read8, write8, u8, 1);
-    access!(read16, write16, u16, 2);
-    access!(read32, write32, u32, 4);
+    fn read8(&mut self, addr: u32) -> u8 {
+        Machine::read8(self, addr)
+    }
+    fn read16(&mut self, addr: u32) -> u16 {
+        Machine::read16(self, addr)
+    }
+    fn read32(&mut self, addr: u32) -> u32 {
+        Machine::read32(self, addr)
+    }
+    fn write8(&mut self, addr: u32, v: u8) {
+        Machine::write8(self, addr, v)
+    }
+    fn write16(&mut self, addr: u32, v: u16) {
+        Machine::write16(self, addr, v)
+    }
+    fn write32(&mut self, addr: u32, v: u32) {
+        Machine::write32(self, addr, v)
+    }
+    fn fetch16(&mut self, addr: u32) -> u16 {
+        self.fetching = true;
+        let v = Machine::read16(self, addr);
+        self.fetching = false;
+        v
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hot_reads_count_data_reads_but_not_instruction_fetches() {
+        let mut m = Machine::new();
+        m.hot_reads = Some(HashMap::new());
+        m.write32(0x8C00_1000, 7);
+        m.read32(0x8C00_1000);
+        m.read32(0xAC00_1000);
+        m.fetch16(0x8C00_1000);
+        let h = m.hot_reads.as_ref().unwrap();
+        assert_eq!(h.get(&0x0C00_1000), Some(&(2, 7)), "two data reads, the fetch not counted");
+    }
 
     #[test]
     fn a_reg_read_override_answers_an_unmodelled_register() {

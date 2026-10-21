@@ -235,7 +235,6 @@ impl Dreamcast {
 
     /// Our programs' mailbox, if one has been set up.
     pub fn mailbox(&mut self) -> Option<Mailbox> {
-        use sh4::Bus;
         if self.bus.read32(MAILBOX) != MAILBOX_MAGIC {
             return None;
         }

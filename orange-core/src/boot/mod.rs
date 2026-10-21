@@ -19,7 +19,7 @@ pub mod rom;
 
 use crate::Dreamcast;
 use crate::disc::{Disc, ipbin, iso9660::Volume};
-use crate::sh4::{Bus, HLE_TRAP, SR_BL, SR_IMASK, SR_MD};
+use crate::sh4::{HLE_TRAP, SR_BL, SR_IMASK, SR_MD};
 use std::io;
 
 pub const VEC_SYSINFO: u32 = 0x8C00_00B0;
