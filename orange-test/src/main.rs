@@ -750,9 +750,46 @@ struct TaCensus {
     uv: u64,
     uv_nonfinite: u64,
     uv_in: u64,
+    /// T2' (pre-registered 2026-10-21): off-box vertices, and those whose strip is explained (a
+    /// vertex in the box, or a bounding box that intersects it).
+    off_box: u64,
+    off_box_explained: u64,
+    /// Strips with no vertex in the box, and of those, the ones spanning across it.
+    wholly_off: u64,
+    wholly_off_spanning: u64,
+    /// Up to eight unexplained strips' vertices (x, y), runtime values.
+    unexplained: Vec<Vec<(f32, f32)>>,
 }
 
 impl TaCensus {
+    const X: std::ops::RangeInclusive<f32> = -640.0..=1280.0;
+    const Y: std::ops::RangeInclusive<f32> = -480.0..=960.0;
+
+    /// T2': a strip's off-box vertices are explained when one of its vertices is in the box or
+    /// its bounding box intersects the box. Non-finite vertices are T2's, left out here.
+    fn clipped(&mut self, s: &[orange_core::pvr::ta::Vertex]) {
+        let fin: Vec<_> = s.iter().filter(|v| v.x.is_finite() && v.y.is_finite() && v.z.is_finite()).collect();
+        let inside = |v: &&orange_core::pvr::ta::Vertex| Self::X.contains(&v.x) && Self::Y.contains(&v.y);
+        let off = fin.iter().filter(|v| !inside(v)).count() as u64;
+        if off == 0 {
+            return;
+        }
+        let any_in = fin.iter().any(inside);
+        let (x0, x1) = fin.iter().fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v.x), b.max(v.x)));
+        let (y0, y1) = fin.iter().fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(v.y), b.max(v.y)));
+        let spans = x0 <= *Self::X.end() && x1 >= *Self::X.start() && y0 <= *Self::Y.end() && y1 >= *Self::Y.start();
+        self.off_box += off;
+        if !any_in {
+            self.wholly_off += 1;
+            self.wholly_off_spanning += spans as u64;
+        }
+        if any_in || spans {
+            self.off_box_explained += off;
+        } else if self.unexplained.len() < 8 {
+            self.unexplained.push(fin.iter().map(|v| (v.x, v.y)).collect());
+        }
+    }
+
     fn add(&mut self, job: &orange_core::pvr::RenderJob) {
         const VRAM: u64 = 8 << 20;
         self.form00_polys_last = 0;
@@ -765,6 +802,7 @@ impl TaCensus {
                 for s in &p.strips {
                     self.strips += 1;
                     self.short_strips += (s.len() < 3) as u64;
+                    self.clipped(s);
                     for v in s {
                         self.vertices += 1;
                         self.form00_vertices += form00 as u64;
@@ -831,7 +869,18 @@ impl std::fmt::Display for TaCensus {
             self.uv,
             self.uv_nonfinite,
             self.uv_in
-        )
+        )?;
+        write!(
+            f,
+            "
+ta census: T2' off-box {} explained {} | wholly-off strips {} spanning {}",
+            self.off_box, self.off_box_explained, self.wholly_off, self.wholly_off_spanning
+        )?;
+        for s in &self.unexplained {
+            write!(f, "
+ta census: T2' unexplained strip {s:?}")?;
+        }
+        Ok(())
     }
 }
 
@@ -1507,6 +1556,14 @@ mod tests {
         );
         assert_eq!((c.textures, c.past_vram, c.t6_pairs, c.t6_clear), (3, 1, 2, 1));
         assert_eq!((c.uv, c.uv_nonfinite, c.uv_in), (9, 0, 0));
+        // T2': the one off-box vertex (x 5000) shares its strip with in-box ones
+        assert_eq!((c.off_box, c.off_box_explained, c.wholly_off, c.wholly_off_spanning), (1, 1, 0, 0));
+        // a wholly off-box strip spanning the box, and one beside it (unexplained)
+        let mut c = TaCensus::default();
+        c.clipped(&[v(-5000.0, 0.0), v(5000.0, 0.0), v(0.0, -5000.0)]);
+        c.clipped(&[v(5000.0, 0.0), v(6000.0, 0.0), v(5000.0, 10.0)]);
+        assert_eq!((c.off_box, c.off_box_explained, c.wholly_off, c.wholly_off_spanning), (6, 3, 2, 1));
+        assert_eq!(c.unexplained, vec![vec![(5000.0, 0.0), (6000.0, 0.0), (5000.0, 10.0)]]);
     }
 
     #[test]

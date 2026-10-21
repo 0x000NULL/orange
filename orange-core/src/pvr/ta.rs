@@ -125,6 +125,8 @@ pub struct Ta {
     sprite_colour: (u32, u32),
     /// A global with bit 0 set: its second 32 bytes come next.
     global_half: bool,
+    /// A short strip just ended, not degenerate: the next kind classifies it (row T3').
+    short_pending: bool,
     /// 64-byte (bit-0) globals received, and those of colour form 00 or 01 (never seen: each
     /// one is to be reviewed, not silently consumed; diagnostics, never cleared).
     pub bit0_globals: u64,
@@ -144,6 +146,15 @@ pub struct Framing {
     pub vertex_without_list: u64,
     /// Lists still open at the next list initialisation.
     pub unended: u64,
+    /// Row T3' (pre-registered 2026-10-21): strips of fewer than 3 vertices, by length (1, 2).
+    pub short: [u64; 2],
+    /// Of those, 2-vertex strips with identical x, y and z (degenerate).
+    pub short_degenerate: u64,
+    /// The rest, by the kind of the packet right after the strip's ending vertex (0 and 4/5 are
+    /// a truncated tail; anything else is unexplained).
+    pub short_followed_by: [u64; 8],
+    /// The rest, still pending at a list initialisation (unexplained).
+    pub short_at_init: u64,
 }
 
 /// How a polygon type's vertices carry their colour: word 0 bits 5-4 (hypothesis, module notes).
@@ -265,6 +276,14 @@ impl Ta {
         self.strip.push(v);
         if end {
             let s = std::mem::take(&mut self.strip);
+            if s.len() < 3 {
+                self.framing.short[s.len() - 1] += 1;
+                if s.len() == 2 && (s[0].x, s[0].y, s[0].z) == (s[1].x, s[1].y, s[1].z) {
+                    self.framing.short_degenerate += 1;
+                } else {
+                    self.short_pending = true;
+                }
+            }
             if let Some(poly) = self.polys.last_mut() {
                 poly.strips.push(s);
             }
@@ -303,6 +322,9 @@ impl Ta {
             return 0;
         }
         self.kinds[(p[0] >> 29) as usize] += 1;
+        if std::mem::take(&mut self.short_pending) {
+            self.framing.short_followed_by[(p[0] >> 29) as usize] += 1;
+        }
         match p[0] >> 29 {
             4 | 5 => {
                 if self.list.is_none() && p[0] >> 24 & 7 > 4 {
@@ -336,6 +358,7 @@ impl Ta {
     /// A list initialisation (TA_LIST_INIT bit 31): a new frame's packets.
     pub fn list_init(&mut self) {
         self.framing.unended += self.list.is_some() as u64;
+        self.framing.short_at_init += std::mem::take(&mut self.short_pending) as u64;
         self.pending.clear();
         self.packets.clear();
         self.list = None;
@@ -389,11 +412,32 @@ mod tests {
         send(&mut ta, [0x8080_0002, 0, 0, 0, 0, 0, 0, 0]);
         send(&mut ta, vtx(true, 0.0, 0.0, 1.0, !0));
         send(&mut ta, [0; 8]);
-        assert_eq!(ta.framing, Framing::default());
+        let t1 = |f: Framing| (f.list_out_of_range, f.vertex_without_list, f.unended);
+        assert_eq!(t1(ta.framing), (0, 0, 0));
         send(&mut ta, vtx(true, 0.0, 0.0, 1.0, !0));
         send(&mut ta, [0x8580_0002, 0, 0, 0, 0, 0, 0, 0]);
         ta.list_init();
-        assert_eq!(ta.framing, Framing { list_out_of_range: 1, vertex_without_list: 1, unended: 1 });
+        assert_eq!(t1(ta.framing), (1, 1, 1));
+    }
+
+    #[test]
+    fn short_strips_are_classed_by_what_follows_them() {
+        // our own stream: a 1-vertex strip then a vertex (unexplained, kind 7), a degenerate
+        // 2-vertex strip, a 2-vertex strip then the list's end (a tail), and a 1-vertex strip
+        // left at the list initialisation
+        let mut ta = Ta::default();
+        send(&mut ta, [0x8080_0002, 0, 0, 0, 0, 0, 0, 0]);
+        send(&mut ta, vtx(true, 0.0, 0.0, 1.0, !0));
+        send(&mut ta, vtx(false, 1.0, 1.0, 1.0, !0));
+        send(&mut ta, vtx(true, 1.0, 1.0, 1.0, !0));
+        send(&mut ta, vtx(false, 1.0, 1.0, 1.0, !0));
+        send(&mut ta, vtx(true, 2.0, 1.0, 1.0, !0));
+        send(&mut ta, [0; 8]);
+        send(&mut ta, [0x8080_0002, 0, 0, 0, 0, 0, 0, 0]);
+        send(&mut ta, vtx(true, 0.0, 0.0, 1.0, !0));
+        ta.list_init();
+        let f = ta.framing;
+        assert_eq!((f.short, f.short_degenerate, f.short_followed_by, f.short_at_init), ([2, 2], 1, [1, 0, 0, 0, 0, 0, 0, 1], 1));
     }
 
     #[test]
