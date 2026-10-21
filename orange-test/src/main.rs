@@ -43,6 +43,7 @@ fn main() -> ExitCode {
     let mut flash_writes: Vec<(usize, Vec<u8>)> = Vec::new();
     let mut reg_reads: Vec<(u32, u32)> = Vec::new();
     let mut tracks = false;
+    let mut tex_list = false;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => match args.next().and_then(|v| v.parse().ok()) {
@@ -229,6 +230,9 @@ fn main() -> ExitCode {
             },
             // the disc's track table: a .chd's raw metadata, then our track model (diagnostics)
             "--tracks" => tracks = true,
+            // every texture the census saw (no cap), with its code, VQ/mip bits and how many of its
+            // bytes lie in a render target; then the targets (diagnostics, counts only)
+            "--tex-list" => tex_list = true,
             "--flash-write" => match args.next().and_then(|v| {
                 let (off, hex) = v.split_once('=')?;
                 let off = u32::from_str_radix(off, 16).ok()? as usize;
@@ -467,6 +471,27 @@ fn main() -> ExitCode {
                 census.first[&(addr, w, h, bits)].iter().map(|[x, y, u, v]| format!("({x:.1},{y:.1} uv {u:.4},{v:.4})")).collect();
             eprintln!("tex {addr:06X} first strip x,y uv: {}", verts.join(" "));
         }
+        if tex_list {
+            let vram = &dc.bus.vram;
+            for &(sof, stride, h) in &census.targets {
+                eprintln!("tex-list target sof {sof:06X} stride {stride} height {h} bytes {:06X}-{:06X}", sof, sof + stride * h);
+            }
+            for (&(addr, w, h, bits), n) in &census.seen {
+                let (vq, mip) = (bits >> 4 & 1, bits >> 5 & 1);
+                // the bytes the texture occupies: VQ = 2048 of codebook + one index per 2x2 block
+                let span = if vq == 1 { 2048 + w * h / 4 } else { w * h * 2 };
+                let inside = (addr..addr + span)
+                    .filter(|&at| {
+                        let p = orange_core::pvr::vram64_to_32(at as usize & (vram.len() - 1)) as u32;
+                        census.targets.iter().any(|&(sof, stride, th)| (sof..sof + stride * th).contains(&p))
+                    })
+                    .count();
+                eprintln!(
+                    "tex-list {addr:06X} {w}x{h} code {} vq {vq} mip {mip} bits31-26 {bits:02X} polys {n} span {span} in-target {inside}",
+                    bits >> 1 & 7
+                );
+            }
+        }
         eprintln!("mailbox: {:?}", dc.mailbox());
         let ex: Vec<String> = dc.cpu.exc_log.iter().map(|(c, spc)| format!("{c:03X}@{spc:08X}")).collect();
         eprintln!("exceptions (first {}): {}", ex.len(), ex.join(" "));
@@ -674,6 +699,9 @@ const CANDIDATES: [(&str, Cand, bool); 14] = {
 struct TexCensus {
     /// Renders seen.
     jobs: u64,
+    /// Every render target the title's renders wrote: (FB_W_SOF1 as a 32-bit-area offset, line
+    /// stride in bytes, height), for the self-rendered exclusion.
+    targets: std::collections::BTreeSet<(u32, u32, u32)>,
     /// Polygons per global word 0 (the polygon type), textured or not.
     types: std::collections::BTreeMap<u32, u64>,
     /// Codes 5 and 6: polygons per (code, word-3 bits 26-21, texture address) (the CLUT bank
@@ -695,6 +723,7 @@ struct TexCensus {
 impl TexCensus {
     fn add(&mut self, job: &orange_core::pvr::RenderJob) {
         self.jobs += 1;
+        self.targets.insert((job.fb_w_sof1 & 0x007F_FFFF, (job.fb_w_linestride & 0x1FF) * 8, job.height));
         for p in &job.polys {
             *self.types.entry(p.words[0]).or_default() += 1;
             if !p.textured {
@@ -802,10 +831,13 @@ fn tex_roughness(vram: &[u8], addr: u32, w: u32, h: u32, vq: bool) -> String {
     use orange_sw::texture::Encoding;
     let t = texels16(vram, addr, w, h, vq);
     let (wu, hu) = (w as usize, h as usize);
-    let mut r: Vec<(&str, f64)> = [("1555", Encoding::Argb1555), ("565", Encoding::Rgb565), ("4444", Encoding::Argb4444)]
+    let decodes: Vec<(&str, Vec<[f32; 4]>)> = [("1555", Encoding::Argb1555), ("565", Encoding::Rgb565), ("4444", Encoding::Argb4444)]
         .into_iter()
-        .map(|(name, e)| {
-            let c: Vec<[f32; 4]> = t.iter().map(|&v| e.decode(v)).collect();
+        .map(|(name, e)| (name, t.iter().map(|&v| e.decode(v)).collect()))
+        .collect();
+    let mut r: Vec<(String, f64)> = decodes
+        .iter()
+        .map(|(name, c)| {
             let d = |i: usize, j: usize| (0..3).map(|k| (c[i][k] - c[j][k]).abs() as f64).sum::<f64>();
             let (mut sum, mut n) = (0.0, 0u64);
             for y in 0..hu {
@@ -821,13 +853,24 @@ fn tex_roughness(vram: &[u8], addr: u32, w: u32, h: u32, vq: bool) -> String {
                     }
                 }
             }
-            (name, if n == 0 { 0.0 } else { sum / n as f64 })
+            (name.to_string(), if n == 0 { 0.0 } else { sum / n as f64 })
         })
         .collect();
     let all = r.iter().map(|(n, v)| format!("{n} {v:.4}")).collect::<Vec<_>>().join(" ");
+    // candidates whose decodes are identical count as one (2026-10-20)
+    for i in (1..r.len()).rev() {
+        if let Some(j) = (0..i).find(|&j| decodes[j].1 == decodes[i].1) {
+            let name = std::mem::take(&mut r[i].0);
+            r[j].0 = format!("{}={name}", r[j].0);
+            r.remove(i);
+        }
+    }
     r.sort_by(|a, b| a.1.total_cmp(&b.1));
     // a flat texture gives 0 for every encoding: nothing to compare
-    let verdict = if r[1].1 > 0.0 && r[0].1 * 1.5 <= r[1].1 { format!("decisive: {}", r[0].0) } else { "inconclusive".to_string() };
+    let verdict = match r.get(1) {
+        Some(next) if next.1 > 0.0 && r[0].1 * 1.5 <= next.1 => format!("decisive: {}", r[0].0),
+        _ => "inconclusive".to_string(),
+    };
     format!("{all}: {verdict}")
 }
 
@@ -1153,6 +1196,39 @@ mod tests {
                 let v = texels[(y * 128 + x) as usize];
                 vram[orange_core::pvr::vram64_to_32(at)] = v as u8;
                 vram[orange_core::pvr::vram64_to_32(at + 1)] = (v >> 8) as u8;
+            }
+        }
+    }
+
+    #[test]
+    fn the_vq_roughness_control_picks_the_true_encoding() {
+        // the code-2 control (pre-registered 2026-10-21): our own 32x32 VQ textures, one codebook
+        // entry per 2x2 block (256 blocks), from smooth fields, in each candidate format; the metric
+        // must pick each true format with the 1.5x margin
+        use orange_sw::texture::{Encoding, Texture, twiddle};
+        let addr = 0x10_0000u32;
+        let blocks = Texture { addr, width: 16, height: 16, encoding: Encoding::Rgb565, twiddled: true, vq: false };
+        for kind in ["gradient", "photo"] {
+            let field = synthetic(kind);
+            let px = |x: u32, y: u32| field[(4 * y * 128 + 4 * x) as usize];
+            for e in ["1555", "565", "4444"] {
+                let mut vram = vec![0u8; 8 << 20];
+                let put = |vram: &mut Vec<u8>, at: u32, b: u8| vram[orange_core::pvr::vram64_to_32(at as usize)] = b;
+                for by in 0..16u32 {
+                    for bx in 0..16u32 {
+                        let k = by * 16 + bx;
+                        for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                            let v = encode(e, px(2 * bx + dx, 2 * by + dy));
+                            let at = addr + 8 * k + 2 * twiddle(dx, dy);
+                            put(&mut vram, at, v as u8);
+                            put(&mut vram, at + 1, (v >> 8) as u8);
+                        }
+                        put(&mut vram, addr + 2048 + blocks.index(bx, by), k as u8);
+                    }
+                }
+                let r = tex_roughness(&vram, addr, 32, 32, true);
+                println!("vq control {kind} as {e}: {r}");
+                assert!(r.ends_with(&format!("decisive: {e}")), "{kind} as {e}: {r}");
             }
         }
     }
