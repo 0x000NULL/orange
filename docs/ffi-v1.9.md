@@ -1,15 +1,22 @@
 # Orange's C ABI for the apps, CORE-ABI v1.9 (`orange-ffi`, prefix `fb_orange_`)
 
-Status: **draft**, M7. CORE-ABI **v1.9** (2026-10-21; Peach's v1.8 came first).
-The disc probe (below) is approved and built. **Parts 1 and 2 are a DRAFT of 2026-10-21, reviewed
-(2026-10-21), sent to the iOS and Android apps for early comment, not for
-freeze.** It freezes only once M4's states, VMU and flash and the clock and region are in, so one
-revision carries everything. Until then it is implemented on the branch
-`m7-ffi`, gated on hello, cputest and fbtest, and stays a branch. **The apps pin Orange only at
-the freeze, with states, the VMU and the flash in, so no "no saves" or "no states" UI is ever
-needed for it** (on iOS's comment). The apps' early comments (Android and iOS,
-2026-10-21) are folded in below. Types are CORE-ABI's: `FbFile` (v1.3) and `FbStatus`, with v1.8's
-`FB_ERR_IO` (7: the disc couldn't be read).
+Status: **for final review** (2026-10-21), M7 and M4, implemented on
+the branch `m7-ffi` (gated on hello, cputest and fbtest; the six exit titles' states). CORE-ABI
+**v1.9** (Peach's v1.8 came first). The interface is complete for everything with a source: the
+disc, the pads, the picture, paced audio, identity, states, the flash (`sram_*`), the VMU cards
+(`card_*`) and `set_rtc`. After both apps' last pass it is frozen, and `m7-ffi`
+merges to main on its gate and CI. **The apps pin Orange only at the freeze.** Types are
+CORE-ABI's: `FbFile` (v1.3) and `FbStatus`, with v1.8's `FB_ERR_IO` (7: the disc couldn't be
+read). The apps' early comments (Android and iOS, 2026-10-21) are folded in below.
+
+- **Future additions, each a later revision:** `set_region` (Peach's shape; waits for a source
+  for the flash's settings layout) and `rumble` (v1.3's call for the Puru-Puru pack; waits for a
+  source for Maple's set-condition data). The GPU renderer and its scale (v1.7's shapes, M3), and
+  a JIT on Android if M6 needs one, are later revisions too.
+- **Behaviour still missing behind existing calls (COMPAT items, not interface changes):** titles
+  do not see the VMU cards yet (the Maple memory function's replies have no source); `set_rtc` is
+  stored but not visible to the machine (no source for the real-time clock); `audio_read` is
+  paced silence until the AICA's output (M5).
 
 Orange (Sega Dreamcast, No. 12, `fb_orange_`) on fruit-basket-ios `docs/CORE-ABI.md` (v1.6),
 Mango's v1.7 (`..\mangosteen\docs\ffi-v1.7.md`) and Peach's v1.8 (`..\peach\docs\ffi-v1.8.md`,
@@ -18,10 +25,7 @@ the disc and pad calls; of v1.7 only `set_axes`' axis numbering (axes 4 and 5 th
 2), as v1.8 takes it; of v1.8 only `FB_ERR_IO`. What is new is four core-specific calls:
 `probe` (built), `game_id`, `title` and `set_rtc` (Peach's contract).
 
-This step (M7, scoped 2026-10-21) is create, frames, input and audio on
-our own MIT programs. **The VMU, states, rumble, the flash (console settings), the clock and the
-GPU renderer are not in this draft:** each is named under "Not in this draft" with the revision
-it waits for, so the apps see the whole shape before anything freezes.
+What each piece waits for is under "Not in this draft" (the rules' last item).
 
 ## 1. Mapping onto v1.0, v1.1 and v1.3
 
