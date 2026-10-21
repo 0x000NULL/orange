@@ -1,0 +1,624 @@
+round2 8x8 plain gradient 0 as 1555: 1555 0.0812 565 0.2412 4444 0.6881: decisive: 1555
+round2 8x8 plain gradient 1 as 1555: 1555 0.0452 565 0.2811 4444 0.4137: decisive: 1555
+round2 8x8 plain gradient 2 as 1555: 1555 0.0510 565 0.1475 4444 0.3369: decisive: 1555
+round2 8x8 plain gradient 3 as 1555: 1555 0.1071 565 0.4438 4444 0.7500: decisive: 1555
+round2 8x8 plain gradient 4 as 1555: 1555 0.1002 565 0.4422 4444 0.6244: decisive: 1555
+round2 8x8 plain waves 0 as 1555: 1555 0.5665 565 0.5612 4444 1.1446: inconclusive
+round2 8x8 plain waves 1 as 1555: 1555 0.5435 565 0.5206 4444 1.0149: inconclusive
+round2 8x8 plain waves 2 as 1555: 1555 0.5472 565 0.5588 4444 1.2048: inconclusive
+round2 8x8 plain waves 3 as 1555: 1555 0.4764 565 0.4743 4444 1.0554: inconclusive
+round2 8x8 plain waves 4 as 1555: 1555 0.6178 565 0.6118 4444 1.2149: inconclusive
+round2 8x8 plain blobs 0 as 1555: 1555 0.1190 565 0.2352 4444 0.4827: decisive: 1555
+round2 8x8 plain blobs 1 as 1555: 1555 0.1423 565 0.3317 4444 0.5167: decisive: 1555
+round2 8x8 plain blobs 2 as 1555: 1555 0.1564 565 0.3388 4444 0.7649: decisive: 1555
+round2 8x8 plain blobs 3 as 1555: 1555 0.1832 565 0.4066 4444 0.7315: decisive: 1555
+round2 8x8 plain blobs 4 as 1555: 1555 0.1420 565 0.2955 4444 0.5756: decisive: 1555
+round2 8x8 plain valuenoise 0 as 1555: 1555 0.4075 565 0.5481 4444 1.1292: inconclusive
+round2 8x8 plain valuenoise 1 as 1555: 1555 0.3980 565 0.4558 4444 1.0643: inconclusive
+round2 8x8 plain valuenoise 2 as 1555: 1555 0.3324 565 0.4326 4444 1.0804: inconclusive
+round2 8x8 plain valuenoise 3 as 1555: 1555 0.3779 565 0.5058 4444 0.9929: inconclusive
+round2 8x8 plain valuenoise 4 as 1555: 1555 0.3819 565 0.5070 4444 1.1071: inconclusive
+round2 8x8 plain binary 0 as 1555: 1555 0.2627 565 0.1344 4444 0.3143: decisive: 565
+round2 8x8 plain binary 1 as 1555: 1555 0.4009 565 0.2343 4444 0.4429: decisive: 565
+round2 8x8 plain binary 2 as 1555: 1555 0.3105 565 0.2544 4444 0.3000: inconclusive
+round2 8x8 plain binary 3 as 1555: 1555 0.4925 565 0.3177 4444 0.4179: inconclusive
+round2 8x8 plain binary 4 as 1555: 1555 0.3894 565 0.3312 4444 0.4024: inconclusive
+round2 tally 8x8 plain 1555: in scope correct 10 wrong 0 inconclusive 10 merged 0 of 20 | binary (out of scope) correct 0 wrong 2 inconclusive 3 merged 0 of 5
+round2 8x8 plain gradient 0 as 565: 1555 0.3332 565 0.0808 4444 0.6786: decisive: 565
+round2 8x8 plain gradient 1 as 565: 1555 0.1262 565 0.0451 4444 0.5655: decisive: 565
+round2 8x8 plain gradient 2 as 565: 1555 0.0683 565 0.0504 4444 0.3815: inconclusive
+round2 8x8 plain gradient 3 as 565: 1555 0.3324 565 0.1065 4444 0.9696: decisive: 565
+round2 8x8 plain gradient 4 as 565: 1555 0.3309 565 0.1002 4444 0.6179: decisive: 565
+round2 8x8 plain waves 0 as 565: 1555 1.5968 565 0.5667 4444 1.2452: decisive: 565
+round2 8x8 plain waves 1 as 565: 1555 1.3396 565 0.5445 4444 1.1054: decisive: 565
+round2 8x8 plain waves 2 as 565: 1555 1.3678 565 0.5463 4444 1.2012: decisive: 565
+round2 8x8 plain waves 3 as 565: 1555 1.2800 565 0.4757 4444 1.1298: decisive: 565
+round2 8x8 plain waves 4 as 565: 1555 1.4168 565 0.6196 4444 1.3185: decisive: 565
+round2 8x8 plain blobs 0 as 565: 1555 0.3344 565 0.1186 4444 0.5351: decisive: 565
+round2 8x8 plain blobs 1 as 565: 1555 0.4240 565 0.1434 4444 0.5946: decisive: 565
+round2 8x8 plain blobs 2 as 565: 1555 0.5504 565 0.1564 4444 0.7726: decisive: 565
+round2 8x8 plain blobs 3 as 565: 1555 0.6331 565 0.1850 4444 0.8405: decisive: 565
+round2 8x8 plain blobs 4 as 565: 1555 0.4107 565 0.1426 4444 0.7560: decisive: 565
+round2 8x8 plain valuenoise 0 as 565: 1555 1.0395 565 0.4069 4444 1.1827: decisive: 565
+round2 8x8 plain valuenoise 1 as 565: 1555 1.0081 565 0.3961 4444 1.0589: decisive: 565
+round2 8x8 plain valuenoise 2 as 565: 1555 0.8750 565 0.3331 4444 1.0720: decisive: 565
+round2 8x8 plain valuenoise 3 as 565: 1555 0.8557 565 0.3764 4444 1.0667: decisive: 565
+round2 8x8 plain valuenoise 4 as 565: 1555 1.0107 565 0.3798 4444 1.1083: decisive: 565
+round2 8x8 plain binary 0 as 565: 1555 0.0968 565 0.0476 4444 0.1857: decisive: 565
+round2 8x8 plain binary 1 as 565: 1555 0.3111 565 0.1851 4444 0.3143: decisive: 565
+round2 8x8 plain binary 2 as 565: 1555 0.1734 565 0.1841 4444 0.1917: inconclusive
+round2 8x8 plain binary 3 as 565: 1555 0.3733 565 0.3347 4444 0.2571: inconclusive
+round2 8x8 plain binary 4 as 565: 1555 0.2846 565 0.1606 4444 0.5107: decisive: 565
+round2 tally 8x8 plain 565: in scope correct 19 wrong 0 inconclusive 1 merged 0 of 20 | binary (out of scope) correct 3 wrong 0 inconclusive 2 merged 0 of 5
+round2 8x8 plain gradient 0 as 4444: 1555 0.5251 565 0.4098 4444 0.0815: decisive: 4444
+round2 8x8 plain gradient 1 as 4444: 1555 0.1820 565 0.1544 4444 0.0446: decisive: 4444
+round2 8x8 plain gradient 2 as 4444: 1555 0.1290 565 0.1091 4444 0.0530: decisive: 4444
+round2 8x8 plain gradient 3 as 4444: 1555 0.5248 565 0.4191 4444 0.1060: decisive: 4444
+round2 8x8 plain gradient 4 as 4444: 1555 0.3445 565 0.2059 4444 0.0988: decisive: 4444
+round2 8x8 plain waves 0 as 4444: 1555 0.6668 565 0.7380 4444 0.5637: inconclusive
+round2 8x8 plain waves 1 as 4444: 1555 0.6365 565 0.7049 4444 0.5488: inconclusive
+round2 8x8 plain waves 2 as 4444: 1555 0.6843 565 0.6826 4444 0.5542: inconclusive
+round2 8x8 plain waves 3 as 4444: 1555 0.6282 565 0.6800 4444 0.4637: inconclusive
+round2 8x8 plain waves 4 as 4444: 1555 0.6757 565 0.6721 4444 0.6256: inconclusive
+round2 8x8 plain blobs 0 as 4444: 1555 0.4032 565 0.2894 4444 0.1226: decisive: 4444
+round2 8x8 plain blobs 1 as 4444: 1555 0.4361 565 0.3442 4444 0.1429: decisive: 4444
+round2 8x8 plain blobs 2 as 4444: 1555 0.5579 565 0.4635 4444 0.1655: decisive: 4444
+round2 8x8 plain blobs 3 as 4444: 1555 0.5069 565 0.4395 4444 0.1857: decisive: 4444
+round2 8x8 plain blobs 4 as 4444: 1555 0.4499 565 0.3696 4444 0.1435: decisive: 4444
+round2 8x8 plain valuenoise 0 as 4444: 1555 0.6610 565 0.5847 4444 0.4083: inconclusive
+round2 8x8 plain valuenoise 1 as 4444: 1555 0.5930 565 0.5812 4444 0.3917: inconclusive
+round2 8x8 plain valuenoise 2 as 4444: 1555 0.6725 565 0.5556 4444 0.3304: decisive: 4444
+round2 8x8 plain valuenoise 3 as 4444: 1555 0.6161 565 0.5438 4444 0.3786: inconclusive
+round2 8x8 plain valuenoise 4 as 4444: 1555 0.6071 565 0.5665 4444 0.3798: inconclusive
+round2 8x8 plain binary 0 as 4444: 1555 0.5253 565 0.3214 4444 0.2571: inconclusive
+round2 8x8 plain binary 1 as 4444: 1555 0.6774 565 0.4102 4444 0.4000: inconclusive
+round2 8x8 plain binary 2 as 4444: 1555 0.3911 565 0.2148 4444 0.3083: inconclusive
+round2 8x8 plain binary 3 as 4444: 1555 0.5340 565 0.4232 4444 0.4929: inconclusive
+round2 8x8 plain binary 4 as 4444: 1555 0.5916 565 0.4202 4444 0.3869: inconclusive
+round2 tally 8x8 plain 4444: in scope correct 11 wrong 0 inconclusive 9 merged 0 of 20 | binary (out of scope) correct 0 wrong 0 inconclusive 5 merged 0 of 5
+round2 8x8 vq gradient 0 as 1555: 1555 0.0812 565 0.2412 4444 0.6881: decisive: 1555
+round2 8x8 vq gradient 1 as 1555: 1555 0.0452 565 0.2811 4444 0.4137: decisive: 1555
+round2 8x8 vq gradient 2 as 1555: 1555 0.0510 565 0.1475 4444 0.3369: decisive: 1555
+round2 8x8 vq gradient 3 as 1555: 1555 0.1071 565 0.4438 4444 0.7500: decisive: 1555
+round2 8x8 vq gradient 4 as 1555: 1555 0.1002 565 0.4422 4444 0.6244: decisive: 1555
+round2 8x8 vq waves 0 as 1555: 1555 0.5665 565 0.5612 4444 1.1446: inconclusive
+round2 8x8 vq waves 1 as 1555: 1555 0.5435 565 0.5206 4444 1.0149: inconclusive
+round2 8x8 vq waves 2 as 1555: 1555 0.5472 565 0.5588 4444 1.2048: inconclusive
+round2 8x8 vq waves 3 as 1555: 1555 0.4764 565 0.4743 4444 1.0554: inconclusive
+round2 8x8 vq waves 4 as 1555: 1555 0.6178 565 0.6118 4444 1.2149: inconclusive
+round2 8x8 vq blobs 0 as 1555: 1555 0.1190 565 0.2352 4444 0.4827: decisive: 1555
+round2 8x8 vq blobs 1 as 1555: 1555 0.1423 565 0.3317 4444 0.5167: decisive: 1555
+round2 8x8 vq blobs 2 as 1555: 1555 0.1564 565 0.3388 4444 0.7649: decisive: 1555
+round2 8x8 vq blobs 3 as 1555: 1555 0.1832 565 0.4066 4444 0.7315: decisive: 1555
+round2 8x8 vq blobs 4 as 1555: 1555 0.1420 565 0.2955 4444 0.5756: decisive: 1555
+round2 8x8 vq valuenoise 0 as 1555: 1555 0.4075 565 0.5481 4444 1.1292: inconclusive
+round2 8x8 vq valuenoise 1 as 1555: 1555 0.3980 565 0.4558 4444 1.0643: inconclusive
+round2 8x8 vq valuenoise 2 as 1555: 1555 0.3324 565 0.4326 4444 1.0804: inconclusive
+round2 8x8 vq valuenoise 3 as 1555: 1555 0.3779 565 0.5058 4444 0.9929: inconclusive
+round2 8x8 vq valuenoise 4 as 1555: 1555 0.3819 565 0.5070 4444 1.1071: inconclusive
+round2 8x8 vq binary 0 as 1555: 1555 0.2627 565 0.1344 4444 0.3143: decisive: 565
+round2 8x8 vq binary 1 as 1555: 1555 0.4009 565 0.2343 4444 0.4429: decisive: 565
+round2 8x8 vq binary 2 as 1555: 1555 0.3105 565 0.2544 4444 0.3000: inconclusive
+round2 8x8 vq binary 3 as 1555: 1555 0.4925 565 0.3177 4444 0.4179: inconclusive
+round2 8x8 vq binary 4 as 1555: 1555 0.3894 565 0.3312 4444 0.4024: inconclusive
+round2 tally 8x8 vq 1555: in scope correct 10 wrong 0 inconclusive 10 merged 0 of 20 | binary (out of scope) correct 0 wrong 2 inconclusive 3 merged 0 of 5
+round2 8x8 vq gradient 0 as 565: 1555 0.3332 565 0.0808 4444 0.6786: decisive: 565
+round2 8x8 vq gradient 1 as 565: 1555 0.1262 565 0.0451 4444 0.5655: decisive: 565
+round2 8x8 vq gradient 2 as 565: 1555 0.0683 565 0.0504 4444 0.3815: inconclusive
+round2 8x8 vq gradient 3 as 565: 1555 0.3324 565 0.1065 4444 0.9696: decisive: 565
+round2 8x8 vq gradient 4 as 565: 1555 0.3309 565 0.1002 4444 0.6179: decisive: 565
+round2 8x8 vq waves 0 as 565: 1555 1.5968 565 0.5667 4444 1.2452: decisive: 565
+round2 8x8 vq waves 1 as 565: 1555 1.3396 565 0.5445 4444 1.1054: decisive: 565
+round2 8x8 vq waves 2 as 565: 1555 1.3678 565 0.5463 4444 1.2012: decisive: 565
+round2 8x8 vq waves 3 as 565: 1555 1.2800 565 0.4757 4444 1.1298: decisive: 565
+round2 8x8 vq waves 4 as 565: 1555 1.4168 565 0.6196 4444 1.3185: decisive: 565
+round2 8x8 vq blobs 0 as 565: 1555 0.3344 565 0.1186 4444 0.5351: decisive: 565
+round2 8x8 vq blobs 1 as 565: 1555 0.4240 565 0.1434 4444 0.5946: decisive: 565
+round2 8x8 vq blobs 2 as 565: 1555 0.5504 565 0.1564 4444 0.7726: decisive: 565
+round2 8x8 vq blobs 3 as 565: 1555 0.6331 565 0.1850 4444 0.8405: decisive: 565
+round2 8x8 vq blobs 4 as 565: 1555 0.4107 565 0.1426 4444 0.7560: decisive: 565
+round2 8x8 vq valuenoise 0 as 565: 1555 1.0395 565 0.4069 4444 1.1827: decisive: 565
+round2 8x8 vq valuenoise 1 as 565: 1555 1.0081 565 0.3961 4444 1.0589: decisive: 565
+round2 8x8 vq valuenoise 2 as 565: 1555 0.8750 565 0.3331 4444 1.0720: decisive: 565
+round2 8x8 vq valuenoise 3 as 565: 1555 0.8557 565 0.3764 4444 1.0667: decisive: 565
+round2 8x8 vq valuenoise 4 as 565: 1555 1.0107 565 0.3798 4444 1.1083: decisive: 565
+round2 8x8 vq binary 0 as 565: 1555 0.0968 565 0.0476 4444 0.1857: decisive: 565
+round2 8x8 vq binary 1 as 565: 1555 0.3111 565 0.1851 4444 0.3143: decisive: 565
+round2 8x8 vq binary 2 as 565: 1555 0.1734 565 0.1841 4444 0.1917: inconclusive
+round2 8x8 vq binary 3 as 565: 1555 0.3733 565 0.3347 4444 0.2571: inconclusive
+round2 8x8 vq binary 4 as 565: 1555 0.2846 565 0.1606 4444 0.5107: decisive: 565
+round2 tally 8x8 vq 565: in scope correct 19 wrong 0 inconclusive 1 merged 0 of 20 | binary (out of scope) correct 3 wrong 0 inconclusive 2 merged 0 of 5
+round2 8x8 vq gradient 0 as 4444: 1555 0.5251 565 0.4098 4444 0.0815: decisive: 4444
+round2 8x8 vq gradient 1 as 4444: 1555 0.1820 565 0.1544 4444 0.0446: decisive: 4444
+round2 8x8 vq gradient 2 as 4444: 1555 0.1290 565 0.1091 4444 0.0530: decisive: 4444
+round2 8x8 vq gradient 3 as 4444: 1555 0.5248 565 0.4191 4444 0.1060: decisive: 4444
+round2 8x8 vq gradient 4 as 4444: 1555 0.3445 565 0.2059 4444 0.0988: decisive: 4444
+round2 8x8 vq waves 0 as 4444: 1555 0.6668 565 0.7380 4444 0.5637: inconclusive
+round2 8x8 vq waves 1 as 4444: 1555 0.6365 565 0.7049 4444 0.5488: inconclusive
+round2 8x8 vq waves 2 as 4444: 1555 0.6843 565 0.6826 4444 0.5542: inconclusive
+round2 8x8 vq waves 3 as 4444: 1555 0.6282 565 0.6800 4444 0.4637: inconclusive
+round2 8x8 vq waves 4 as 4444: 1555 0.6757 565 0.6721 4444 0.6256: inconclusive
+round2 8x8 vq blobs 0 as 4444: 1555 0.4032 565 0.2894 4444 0.1226: decisive: 4444
+round2 8x8 vq blobs 1 as 4444: 1555 0.4361 565 0.3442 4444 0.1429: decisive: 4444
+round2 8x8 vq blobs 2 as 4444: 1555 0.5579 565 0.4635 4444 0.1655: decisive: 4444
+round2 8x8 vq blobs 3 as 4444: 1555 0.5069 565 0.4395 4444 0.1857: decisive: 4444
+round2 8x8 vq blobs 4 as 4444: 1555 0.4499 565 0.3696 4444 0.1435: decisive: 4444
+round2 8x8 vq valuenoise 0 as 4444: 1555 0.6610 565 0.5847 4444 0.4083: inconclusive
+round2 8x8 vq valuenoise 1 as 4444: 1555 0.5930 565 0.5812 4444 0.3917: inconclusive
+round2 8x8 vq valuenoise 2 as 4444: 1555 0.6725 565 0.5556 4444 0.3304: decisive: 4444
+round2 8x8 vq valuenoise 3 as 4444: 1555 0.6161 565 0.5438 4444 0.3786: inconclusive
+round2 8x8 vq valuenoise 4 as 4444: 1555 0.6071 565 0.5665 4444 0.3798: inconclusive
+round2 8x8 vq binary 0 as 4444: 1555 0.5253 565 0.3214 4444 0.2571: inconclusive
+round2 8x8 vq binary 1 as 4444: 1555 0.6774 565 0.4102 4444 0.4000: inconclusive
+round2 8x8 vq binary 2 as 4444: 1555 0.3911 565 0.2148 4444 0.3083: inconclusive
+round2 8x8 vq binary 3 as 4444: 1555 0.5340 565 0.4232 4444 0.4929: inconclusive
+round2 8x8 vq binary 4 as 4444: 1555 0.5916 565 0.4202 4444 0.3869: inconclusive
+round2 tally 8x8 vq 4444: in scope correct 11 wrong 0 inconclusive 9 merged 0 of 20 | binary (out of scope) correct 0 wrong 0 inconclusive 5 merged 0 of 5
+round2 16x16 plain gradient 0 as 1555: 1555 0.0192 565 0.1971 4444 0.2807: decisive: 1555
+round2 16x16 plain gradient 1 as 1555: 1555 0.0330 565 0.1306 4444 0.2696: decisive: 1555
+round2 16x16 plain gradient 2 as 1555: 1555 0.0317 565 0.0748 4444 0.2275: decisive: 1555
+round2 16x16 plain gradient 3 as 1555: 1555 0.0299 565 0.2821 4444 0.2926: decisive: 1555
+round2 16x16 plain gradient 4 as 1555: 1555 0.0430 565 0.2168 4444 0.3406: decisive: 1555
+round2 16x16 plain waves 0 as 1555: 1555 0.3210 565 0.4424 4444 1.0850: inconclusive
+round2 16x16 plain waves 1 as 1555: 1555 0.2594 565 0.4045 4444 0.9253: decisive: 1555
+round2 16x16 plain waves 2 as 1555: 1555 0.3235 565 0.4354 4444 1.0011: inconclusive
+round2 16x16 plain waves 3 as 1555: 1555 0.2743 565 0.4264 4444 1.0056: decisive: 1555
+round2 16x16 plain waves 4 as 1555: 1555 0.2901 565 0.4257 4444 0.9811: inconclusive
+round2 16x16 plain blobs 0 as 1555: 1555 0.0758 565 0.3088 4444 0.5807: decisive: 1555
+round2 16x16 plain blobs 1 as 1555: 1555 0.0542 565 0.2929 4444 0.3960: decisive: 1555
+round2 16x16 plain blobs 2 as 1555: 1555 0.1341 565 0.2874 4444 0.5232: decisive: 1555
+round2 16x16 plain blobs 3 as 1555: 1555 0.0458 565 0.2560 4444 0.3418: decisive: 1555
+round2 16x16 plain blobs 4 as 1555: 1555 0.0599 565 0.2594 4444 0.5149: decisive: 1555
+round2 16x16 plain valuenoise 0 as 1555: 1555 0.2011 565 0.3759 4444 0.8654: decisive: 1555
+round2 16x16 plain valuenoise 1 as 1555: 1555 0.2193 565 0.3844 4444 0.9536: decisive: 1555
+round2 16x16 plain valuenoise 2 as 1555: 1555 0.1815 565 0.3542 4444 0.8974: decisive: 1555
+round2 16x16 plain valuenoise 3 as 1555: 1555 0.2028 565 0.3746 4444 0.9149: decisive: 1555
+round2 16x16 plain valuenoise 4 as 1555: 1555 0.2064 565 0.3845 4444 0.9238: decisive: 1555
+round2 16x16 plain binary 0 as 1555: 1555 0.1391 565 0.0865 4444 0.1661: decisive: 565
+round2 16x16 plain binary 1 as 1555: 1555 0.2009 565 0.1311 4444 0.1278: inconclusive
+round2 16x16 plain binary 2 as 1555: 1555 0.1468 565 0.1251 4444 0.1444: inconclusive
+round2 16x16 plain binary 3 as 1555: 1555 0.1742 565 0.0951 4444 0.1450: decisive: 565
+round2 16x16 plain binary 4 as 1555: 1555 0.2027 565 0.1808 4444 0.2094: inconclusive
+round2 tally 16x16 plain 1555: in scope correct 17 wrong 0 inconclusive 3 merged 0 of 20 | binary (out of scope) correct 0 wrong 2 inconclusive 3 merged 0 of 5
+round2 16x16 plain gradient 0 as 565: 1555 0.0964 565 0.0189 4444 0.3579: decisive: 565
+round2 16x16 plain gradient 1 as 565: 1555 0.1626 565 0.0328 4444 0.4115: decisive: 565
+round2 16x16 plain gradient 2 as 565: 1555 0.0892 565 0.0316 4444 0.3500: decisive: 565
+round2 16x16 plain gradient 3 as 565: 1555 0.0997 565 0.0307 4444 0.3886: decisive: 565
+round2 16x16 plain gradient 4 as 565: 1555 0.1374 565 0.0428 4444 0.4164: decisive: 565
+round2 16x16 plain waves 0 as 565: 1555 0.9572 565 0.3213 4444 1.1104: decisive: 565
+round2 16x16 plain waves 1 as 565: 1555 0.8447 565 0.2602 4444 0.9749: decisive: 565
+round2 16x16 plain waves 2 as 565: 1555 0.9071 565 0.3231 4444 1.0393: decisive: 565
+round2 16x16 plain waves 3 as 565: 1555 0.7583 565 0.2753 4444 1.0578: decisive: 565
+round2 16x16 plain waves 4 as 565: 1555 0.8317 565 0.2902 4444 1.0340: decisive: 565
+round2 16x16 plain blobs 0 as 565: 1555 0.2576 565 0.0755 4444 0.6260: decisive: 565
+round2 16x16 plain blobs 1 as 565: 1555 0.1131 565 0.0540 4444 0.5729: decisive: 565
+round2 16x16 plain blobs 2 as 565: 1555 0.3566 565 0.1341 4444 0.6207: decisive: 565
+round2 16x16 plain blobs 3 as 565: 1555 0.1407 565 0.0460 4444 0.4654: decisive: 565
+round2 16x16 plain blobs 4 as 565: 1555 0.2598 565 0.0601 4444 0.5208: decisive: 565
+round2 16x16 plain valuenoise 0 as 565: 1555 0.6140 565 0.2009 4444 0.9260: decisive: 565
+round2 16x16 plain valuenoise 1 as 565: 1555 0.6130 565 0.2198 4444 0.9444: decisive: 565
+round2 16x16 plain valuenoise 2 as 565: 1555 0.4931 565 0.1817 4444 0.9079: decisive: 565
+round2 16x16 plain valuenoise 3 as 565: 1555 0.6267 565 0.2026 4444 0.9126: decisive: 565
+round2 16x16 plain valuenoise 4 as 565: 1555 0.6061 565 0.2066 4444 0.9253: decisive: 565
+round2 16x16 plain binary 0 as 565: 1555 0.0587 565 0.0446 4444 0.0831: inconclusive
+round2 16x16 plain binary 1 as 565: 1555 0.1515 565 0.1046 4444 0.1278: inconclusive
+round2 16x16 plain binary 2 as 565: 1555 0.0821 565 0.0921 4444 0.1300: inconclusive
+round2 16x16 plain binary 3 as 565: 1555 0.1089 565 0.0982 4444 0.1050: inconclusive
+round2 16x16 plain binary 4 as 565: 1555 0.1433 565 0.0961 4444 0.2167: inconclusive
+round2 tally 16x16 plain 565: in scope correct 20 wrong 0 inconclusive 0 merged 0 of 20 | binary (out of scope) correct 0 wrong 0 inconclusive 5 merged 0 of 5
+round2 16x16 plain gradient 0 as 4444: 1555 0.1248 565 0.0694 4444 0.0210: decisive: 4444
+round2 16x16 plain gradient 1 as 4444: 1555 0.2173 565 0.2081 4444 0.0332: decisive: 4444
+round2 16x16 plain gradient 2 as 4444: 1555 0.1735 565 0.1633 4444 0.0322: decisive: 4444
+round2 16x16 plain gradient 3 as 4444: 1555 0.1075 565 0.0603 4444 0.0304: decisive: 4444
+round2 16x16 plain gradient 4 as 4444: 1555 0.1935 565 0.1426 4444 0.0397: decisive: 4444
+round2 16x16 plain waves 0 as 4444: 1555 0.5983 565 0.6145 4444 0.3239: decisive: 4444
+round2 16x16 plain waves 1 as 4444: 1555 0.5869 565 0.5738 4444 0.2629: decisive: 4444
+round2 16x16 plain waves 2 as 4444: 1555 0.6042 565 0.5475 4444 0.3193: decisive: 4444
+round2 16x16 plain waves 3 as 4444: 1555 0.6321 565 0.5320 4444 0.2756: decisive: 4444
+round2 16x16 plain waves 4 as 4444: 1555 0.6141 565 0.5834 4444 0.2915: decisive: 4444
+round2 16x16 plain blobs 0 as 4444: 1555 0.3697 565 0.2732 4444 0.0774: decisive: 4444
+round2 16x16 plain blobs 1 as 4444: 1555 0.2569 565 0.1867 4444 0.0493: decisive: 4444
+round2 16x16 plain blobs 2 as 4444: 1555 0.3811 565 0.3143 4444 0.1382: decisive: 4444
+round2 16x16 plain blobs 3 as 4444: 1555 0.2089 565 0.1486 4444 0.0463: decisive: 4444
+round2 16x16 plain blobs 4 as 4444: 1555 0.3176 565 0.2272 4444 0.0629: decisive: 4444
+round2 16x16 plain valuenoise 0 as 4444: 1555 0.6333 565 0.5183 4444 0.1986: decisive: 4444
+round2 16x16 plain valuenoise 1 as 4444: 1555 0.5938 565 0.4901 4444 0.2203: decisive: 4444
+round2 16x16 plain valuenoise 2 as 4444: 1555 0.5382 565 0.4202 4444 0.1835: decisive: 4444
+round2 16x16 plain valuenoise 3 as 4444: 1555 0.5705 565 0.4740 4444 0.2017: decisive: 4444
+round2 16x16 plain valuenoise 4 as 4444: 1555 0.5588 565 0.4599 4444 0.2056: decisive: 4444
+round2 16x16 plain binary 0 as 4444: 1555 0.2009 565 0.1097 4444 0.1406: inconclusive
+round2 16x16 plain binary 1 as 4444: 1555 0.3153 565 0.1974 4444 0.1981: inconclusive
+round2 16x16 plain binary 2 as 4444: 1555 0.2027 565 0.1272 4444 0.1444: inconclusive
+round2 16x16 plain binary 3 as 4444: 1555 0.1863 565 0.1346 4444 0.1750: inconclusive
+round2 16x16 plain binary 4 as 4444: 1555 0.2901 565 0.2118 4444 0.2022: inconclusive
+round2 tally 16x16 plain 4444: in scope correct 20 wrong 0 inconclusive 0 merged 0 of 20 | binary (out of scope) correct 0 wrong 0 inconclusive 5 merged 0 of 5
+round2 16x16 vq gradient 0 as 1555: 1555 0.0192 565 0.1971 4444 0.2807: decisive: 1555
+round2 16x16 vq gradient 1 as 1555: 1555 0.0330 565 0.1306 4444 0.2696: decisive: 1555
+round2 16x16 vq gradient 2 as 1555: 1555 0.0317 565 0.0748 4444 0.2275: decisive: 1555
+round2 16x16 vq gradient 3 as 1555: 1555 0.0299 565 0.2821 4444 0.2926: decisive: 1555
+round2 16x16 vq gradient 4 as 1555: 1555 0.0430 565 0.2168 4444 0.3406: decisive: 1555
+round2 16x16 vq waves 0 as 1555: 1555 0.3210 565 0.4424 4444 1.0850: inconclusive
+round2 16x16 vq waves 1 as 1555: 1555 0.2594 565 0.4045 4444 0.9253: decisive: 1555
+round2 16x16 vq waves 2 as 1555: 1555 0.3235 565 0.4354 4444 1.0011: inconclusive
+round2 16x16 vq waves 3 as 1555: 1555 0.2743 565 0.4264 4444 1.0056: decisive: 1555
+round2 16x16 vq waves 4 as 1555: 1555 0.2901 565 0.4257 4444 0.9811: inconclusive
+round2 16x16 vq blobs 0 as 1555: 1555 0.0758 565 0.3088 4444 0.5807: decisive: 1555
+round2 16x16 vq blobs 1 as 1555: 1555 0.0542 565 0.2929 4444 0.3960: decisive: 1555
+round2 16x16 vq blobs 2 as 1555: 1555 0.1341 565 0.2874 4444 0.5232: decisive: 1555
+round2 16x16 vq blobs 3 as 1555: 1555 0.0458 565 0.2560 4444 0.3418: decisive: 1555
+round2 16x16 vq blobs 4 as 1555: 1555 0.0599 565 0.2594 4444 0.5149: decisive: 1555
+round2 16x16 vq valuenoise 0 as 1555: 1555 0.2011 565 0.3759 4444 0.8654: decisive: 1555
+round2 16x16 vq valuenoise 1 as 1555: 1555 0.2193 565 0.3844 4444 0.9536: decisive: 1555
+round2 16x16 vq valuenoise 2 as 1555: 1555 0.1815 565 0.3542 4444 0.8974: decisive: 1555
+round2 16x16 vq valuenoise 3 as 1555: 1555 0.2028 565 0.3746 4444 0.9149: decisive: 1555
+round2 16x16 vq valuenoise 4 as 1555: 1555 0.2064 565 0.3845 4444 0.9238: decisive: 1555
+round2 16x16 vq binary 0 as 1555: 1555 0.1391 565 0.0865 4444 0.1661: decisive: 565
+round2 16x16 vq binary 1 as 1555: 1555 0.2009 565 0.1311 4444 0.1278: inconclusive
+round2 16x16 vq binary 2 as 1555: 1555 0.1468 565 0.1251 4444 0.1444: inconclusive
+round2 16x16 vq binary 3 as 1555: 1555 0.1742 565 0.0951 4444 0.1450: decisive: 565
+round2 16x16 vq binary 4 as 1555: 1555 0.2027 565 0.1808 4444 0.2094: inconclusive
+round2 tally 16x16 vq 1555: in scope correct 17 wrong 0 inconclusive 3 merged 0 of 20 | binary (out of scope) correct 0 wrong 2 inconclusive 3 merged 0 of 5
+round2 16x16 vq gradient 0 as 565: 1555 0.0964 565 0.0189 4444 0.3579: decisive: 565
+round2 16x16 vq gradient 1 as 565: 1555 0.1626 565 0.0328 4444 0.4115: decisive: 565
+round2 16x16 vq gradient 2 as 565: 1555 0.0892 565 0.0316 4444 0.3500: decisive: 565
+round2 16x16 vq gradient 3 as 565: 1555 0.0997 565 0.0307 4444 0.3886: decisive: 565
+round2 16x16 vq gradient 4 as 565: 1555 0.1374 565 0.0428 4444 0.4164: decisive: 565
+round2 16x16 vq waves 0 as 565: 1555 0.9572 565 0.3213 4444 1.1104: decisive: 565
+round2 16x16 vq waves 1 as 565: 1555 0.8447 565 0.2602 4444 0.9749: decisive: 565
+round2 16x16 vq waves 2 as 565: 1555 0.9071 565 0.3231 4444 1.0393: decisive: 565
+round2 16x16 vq waves 3 as 565: 1555 0.7583 565 0.2753 4444 1.0578: decisive: 565
+round2 16x16 vq waves 4 as 565: 1555 0.8317 565 0.2902 4444 1.0340: decisive: 565
+round2 16x16 vq blobs 0 as 565: 1555 0.2576 565 0.0755 4444 0.6260: decisive: 565
+round2 16x16 vq blobs 1 as 565: 1555 0.1131 565 0.0540 4444 0.5729: decisive: 565
+round2 16x16 vq blobs 2 as 565: 1555 0.3566 565 0.1341 4444 0.6207: decisive: 565
+round2 16x16 vq blobs 3 as 565: 1555 0.1407 565 0.0460 4444 0.4654: decisive: 565
+round2 16x16 vq blobs 4 as 565: 1555 0.2598 565 0.0601 4444 0.5208: decisive: 565
+round2 16x16 vq valuenoise 0 as 565: 1555 0.6140 565 0.2009 4444 0.9260: decisive: 565
+round2 16x16 vq valuenoise 1 as 565: 1555 0.6130 565 0.2198 4444 0.9444: decisive: 565
+round2 16x16 vq valuenoise 2 as 565: 1555 0.4931 565 0.1817 4444 0.9079: decisive: 565
+round2 16x16 vq valuenoise 3 as 565: 1555 0.6267 565 0.2026 4444 0.9126: decisive: 565
+round2 16x16 vq valuenoise 4 as 565: 1555 0.6061 565 0.2066 4444 0.9253: decisive: 565
+round2 16x16 vq binary 0 as 565: 1555 0.0587 565 0.0446 4444 0.0831: inconclusive
+round2 16x16 vq binary 1 as 565: 1555 0.1515 565 0.1046 4444 0.1278: inconclusive
+round2 16x16 vq binary 2 as 565: 1555 0.0821 565 0.0921 4444 0.1300: inconclusive
+round2 16x16 vq binary 3 as 565: 1555 0.1089 565 0.0982 4444 0.1050: inconclusive
+round2 16x16 vq binary 4 as 565: 1555 0.1433 565 0.0961 4444 0.2167: inconclusive
+round2 tally 16x16 vq 565: in scope correct 20 wrong 0 inconclusive 0 merged 0 of 20 | binary (out of scope) correct 0 wrong 0 inconclusive 5 merged 0 of 5
+round2 16x16 vq gradient 0 as 4444: 1555 0.1248 565 0.0694 4444 0.0210: decisive: 4444
+round2 16x16 vq gradient 1 as 4444: 1555 0.2173 565 0.2081 4444 0.0332: decisive: 4444
+round2 16x16 vq gradient 2 as 4444: 1555 0.1735 565 0.1633 4444 0.0322: decisive: 4444
+round2 16x16 vq gradient 3 as 4444: 1555 0.1075 565 0.0603 4444 0.0304: decisive: 4444
+round2 16x16 vq gradient 4 as 4444: 1555 0.1935 565 0.1426 4444 0.0397: decisive: 4444
+round2 16x16 vq waves 0 as 4444: 1555 0.5983 565 0.6145 4444 0.3239: decisive: 4444
+round2 16x16 vq waves 1 as 4444: 1555 0.5869 565 0.5738 4444 0.2629: decisive: 4444
+round2 16x16 vq waves 2 as 4444: 1555 0.6042 565 0.5475 4444 0.3193: decisive: 4444
+round2 16x16 vq waves 3 as 4444: 1555 0.6321 565 0.5320 4444 0.2756: decisive: 4444
+round2 16x16 vq waves 4 as 4444: 1555 0.6141 565 0.5834 4444 0.2915: decisive: 4444
+round2 16x16 vq blobs 0 as 4444: 1555 0.3697 565 0.2732 4444 0.0774: decisive: 4444
+round2 16x16 vq blobs 1 as 4444: 1555 0.2569 565 0.1867 4444 0.0493: decisive: 4444
+round2 16x16 vq blobs 2 as 4444: 1555 0.3811 565 0.3143 4444 0.1382: decisive: 4444
+round2 16x16 vq blobs 3 as 4444: 1555 0.2089 565 0.1486 4444 0.0463: decisive: 4444
+round2 16x16 vq blobs 4 as 4444: 1555 0.3176 565 0.2272 4444 0.0629: decisive: 4444
+round2 16x16 vq valuenoise 0 as 4444: 1555 0.6333 565 0.5183 4444 0.1986: decisive: 4444
+round2 16x16 vq valuenoise 1 as 4444: 1555 0.5938 565 0.4901 4444 0.2203: decisive: 4444
+round2 16x16 vq valuenoise 2 as 4444: 1555 0.5382 565 0.4202 4444 0.1835: decisive: 4444
+round2 16x16 vq valuenoise 3 as 4444: 1555 0.5705 565 0.4740 4444 0.2017: decisive: 4444
+round2 16x16 vq valuenoise 4 as 4444: 1555 0.5588 565 0.4599 4444 0.2056: decisive: 4444
+round2 16x16 vq binary 0 as 4444: 1555 0.2009 565 0.1097 4444 0.1406: inconclusive
+round2 16x16 vq binary 1 as 4444: 1555 0.3153 565 0.1974 4444 0.1981: inconclusive
+round2 16x16 vq binary 2 as 4444: 1555 0.2027 565 0.1272 4444 0.1444: inconclusive
+round2 16x16 vq binary 3 as 4444: 1555 0.1863 565 0.1346 4444 0.1750: inconclusive
+round2 16x16 vq binary 4 as 4444: 1555 0.2901 565 0.2118 4444 0.2022: inconclusive
+round2 tally 16x16 vq 4444: in scope correct 20 wrong 0 inconclusive 0 merged 0 of 20 | binary (out of scope) correct 0 wrong 0 inconclusive 5 merged 0 of 5
+round2 32x32 plain gradient 0 as 1555: 1555 0.0184 565 0.1400 4444 0.1640: decisive: 1555
+round2 32x32 plain gradient 1 as 1555: 1555 0.0102 565 0.0349 4444 0.0599: decisive: 1555
+round2 32x32 plain gradient 2 as 1555: 1555 0.0257 565 0.2124 4444 0.2364: decisive: 1555
+round2 32x32 plain gradient 3 as 1555: 1555 0.0177 565 0.1017 4444 0.1163: decisive: 1555
+round2 32x32 plain gradient 4 as 1555: 1555 0.0199 565 0.2301 4444 0.2260: decisive: 1555
+round2 32x32 plain waves 0 as 1555: 1555 0.1839 565 0.3603 4444 0.8957: decisive: 1555
+round2 32x32 plain waves 1 as 1555: 1555 0.1534 565 0.3276 4444 0.8533: decisive: 1555
+round2 32x32 plain waves 2 as 1555: 1555 0.1289 565 0.3288 4444 0.7898: decisive: 1555
+round2 32x32 plain waves 3 as 1555: 1555 0.1633 565 0.3436 4444 0.8824: decisive: 1555
+round2 32x32 plain waves 4 as 1555: 1555 0.1394 565 0.3178 4444 0.8450: decisive: 1555
+round2 32x32 plain blobs 0 as 1555: 1555 0.0312 565 0.1833 4444 0.2327: decisive: 1555
+round2 32x32 plain blobs 1 as 1555: 1555 0.0261 565 0.1371 4444 0.2112: decisive: 1555
+round2 32x32 plain blobs 2 as 1555: 1555 0.0561 565 0.2114 4444 0.3624: decisive: 1555
+round2 32x32 plain blobs 3 as 1555: 1555 0.0396 565 0.2024 4444 0.3460: decisive: 1555
+round2 32x32 plain blobs 4 as 1555: 1555 0.0369 565 0.2412 4444 0.3154: decisive: 1555
+round2 32x32 plain valuenoise 0 as 1555: 1555 0.1030 565 0.3286 4444 0.6812: decisive: 1555
+round2 32x32 plain valuenoise 1 as 1555: 1555 0.0943 565 0.3221 4444 0.6814: decisive: 1555
+round2 32x32 plain valuenoise 2 as 1555: 1555 0.0957 565 0.2968 4444 0.6543: decisive: 1555
+round2 32x32 plain valuenoise 3 as 1555: 1555 0.0976 565 0.2989 4444 0.6332: decisive: 1555
+round2 32x32 plain valuenoise 4 as 1555: 1555 0.0986 565 0.3063 4444 0.6883: decisive: 1555
+round2 32x32 plain binary 0 as 1555: 1555 0.0838 565 0.0515 4444 0.0958: decisive: 565
+round2 32x32 plain binary 1 as 1555: 1555 0.1244 565 0.0802 4444 0.0788: inconclusive
+round2 32x32 plain binary 2 as 1555: 1555 0.1179 565 0.0971 4444 0.1101: inconclusive
+round2 32x32 plain binary 3 as 1555: 1555 0.0715 565 0.0415 4444 0.0858: decisive: 565
+round2 32x32 plain binary 4 as 1555: 1555 0.1257 565 0.1059 4444 0.0715: inconclusive
+round2 tally 32x32 plain 1555: in scope correct 20 wrong 0 inconclusive 0 merged 0 of 20 | binary (out of scope) correct 0 wrong 2 inconclusive 3 merged 0 of 5
+round2 32x32 plain gradient 0 as 565: 1555 0.0716 565 0.0183 4444 0.2539: decisive: 565
+round2 32x32 plain gradient 1 as 565: 1555 0.0119 565 0.0099 4444 0.0645: inconclusive
+round2 32x32 plain gradient 2 as 565: 1555 0.1198 565 0.0257 4444 0.3339: decisive: 565
+round2 32x32 plain gradient 3 as 565: 1555 0.0280 565 0.0177 4444 0.1762: decisive: 565
+round2 32x32 plain gradient 4 as 565: 1555 0.0753 565 0.0199 4444 0.2960: decisive: 565
+round2 32x32 plain waves 0 as 565: 1555 0.6339 565 0.1835 4444 0.9412: decisive: 565
+round2 32x32 plain waves 1 as 565: 1555 0.5372 565 0.1532 4444 0.8269: decisive: 565
+round2 32x32 plain waves 2 as 565: 1555 0.4548 565 0.1289 4444 0.8241: decisive: 565
+round2 32x32 plain waves 3 as 565: 1555 0.6168 565 0.1632 4444 0.9155: decisive: 565
+round2 32x32 plain waves 4 as 565: 1555 0.4937 565 0.1394 4444 0.8392: decisive: 565
+round2 32x32 plain blobs 0 as 565: 1555 0.0665 565 0.0309 4444 0.3342: decisive: 565
+round2 32x32 plain blobs 1 as 565: 1555 0.0730 565 0.0263 4444 0.2952: decisive: 565
+round2 32x32 plain blobs 2 as 565: 1555 0.1661 565 0.0560 4444 0.4155: decisive: 565
+round2 32x32 plain blobs 3 as 565: 1555 0.1527 565 0.0396 4444 0.4817: decisive: 565
+round2 32x32 plain blobs 4 as 565: 1555 0.1150 565 0.0368 4444 0.4335: decisive: 565
+round2 32x32 plain valuenoise 0 as 565: 1555 0.3600 565 0.1032 4444 0.7555: decisive: 565
+round2 32x32 plain valuenoise 1 as 565: 1555 0.2805 565 0.0943 4444 0.7760: decisive: 565
+round2 32x32 plain valuenoise 2 as 565: 1555 0.3579 565 0.0956 4444 0.7274: decisive: 565
+round2 32x32 plain valuenoise 3 as 565: 1555 0.3019 565 0.0978 4444 0.7265: decisive: 565
+round2 32x32 plain valuenoise 4 as 565: 1555 0.3612 565 0.0988 4444 0.7552: decisive: 565
+round2 32x32 plain binary 0 as 565: 1555 0.0568 565 0.0371 4444 0.0587: decisive: 565
+round2 32x32 plain binary 1 as 565: 1555 0.0630 565 0.0741 4444 0.0446: inconclusive
+round2 32x32 plain binary 2 as 565: 1555 0.0824 565 0.0787 4444 0.1075: inconclusive
+round2 32x32 plain binary 3 as 565: 1555 0.0444 565 0.0271 4444 0.0591: decisive: 565
+round2 32x32 plain binary 4 as 565: 1555 0.1093 565 0.0689 4444 0.0790: inconclusive
+round2 tally 32x32 plain 565: in scope correct 19 wrong 0 inconclusive 1 merged 0 of 20 | binary (out of scope) correct 2 wrong 0 inconclusive 3 merged 0 of 5
+round2 32x32 plain gradient 0 as 4444: 1555 0.1051 565 0.0812 4444 0.0183: decisive: 4444
+round2 32x32 plain gradient 1 as 4444: 1555 0.0083 565 0.0060 4444 0.0091: inconclusive
+round2 32x32 plain gradient 2 as 4444: 1555 0.1209 565 0.0917 4444 0.0255: decisive: 4444
+round2 32x32 plain gradient 3 as 4444: 1555 0.0648 565 0.0416 4444 0.0176: decisive: 4444
+round2 32x32 plain gradient 4 as 4444: 1555 0.1047 565 0.0634 4444 0.0201: decisive: 4444
+round2 32x32 plain waves 0 as 4444: 1555 0.6162 565 0.5259 4444 0.1826: decisive: 4444
+round2 32x32 plain waves 1 as 4444: 1555 0.5469 565 0.4489 4444 0.1539: decisive: 4444
+round2 32x32 plain waves 2 as 4444: 1555 0.5242 565 0.4190 4444 0.1301: decisive: 4444
+round2 32x32 plain waves 3 as 4444: 1555 0.6073 565 0.5252 4444 0.1625: decisive: 4444
+round2 32x32 plain waves 4 as 4444: 1555 0.5754 565 0.4699 4444 0.1401: decisive: 4444
+round2 32x32 plain blobs 0 as 4444: 1555 0.1248 565 0.0907 4444 0.0312: decisive: 4444
+round2 32x32 plain blobs 1 as 4444: 1555 0.1341 565 0.1074 4444 0.0261: decisive: 4444
+round2 32x32 plain blobs 2 as 4444: 1555 0.2075 565 0.1458 4444 0.0562: decisive: 4444
+round2 32x32 plain blobs 3 as 4444: 1555 0.2083 565 0.1643 4444 0.0402: decisive: 4444
+round2 32x32 plain blobs 4 as 4444: 1555 0.1689 565 0.1295 4444 0.0365: decisive: 4444
+round2 32x32 plain valuenoise 0 as 4444: 1555 0.4491 565 0.3557 4444 0.1034: decisive: 4444
+round2 32x32 plain valuenoise 1 as 4444: 1555 0.4124 565 0.3263 4444 0.0944: decisive: 4444
+round2 32x32 plain valuenoise 2 as 4444: 1555 0.4397 565 0.3690 4444 0.0955: decisive: 4444
+round2 32x32 plain valuenoise 3 as 4444: 1555 0.4059 565 0.3284 4444 0.0976: decisive: 4444
+round2 32x32 plain valuenoise 4 as 4444: 1555 0.4462 565 0.3684 4444 0.0991: decisive: 4444
+round2 32x32 plain binary 0 as 4444: 1555 0.1017 565 0.0561 4444 0.0835: inconclusive
+round2 32x32 plain binary 1 as 4444: 1555 0.1741 565 0.1092 4444 0.1234: inconclusive
+round2 32x32 plain binary 2 as 4444: 1555 0.1509 565 0.0948 4444 0.1179: inconclusive
+round2 32x32 plain binary 3 as 4444: 1555 0.1259 565 0.0997 4444 0.0739: inconclusive
+round2 32x32 plain binary 4 as 4444: 1555 0.1566 565 0.1140 4444 0.1242: inconclusive
+round2 tally 32x32 plain 4444: in scope correct 19 wrong 0 inconclusive 1 merged 0 of 20 | binary (out of scope) correct 0 wrong 0 inconclusive 5 merged 0 of 5
+round2 32x32 vq gradient 0 as 1555: 1555 0.0184 565 0.1400 4444 0.1640: decisive: 1555
+round2 32x32 vq gradient 1 as 1555: 1555 0.0102 565 0.0349 4444 0.0599: decisive: 1555
+round2 32x32 vq gradient 2 as 1555: 1555 0.0257 565 0.2124 4444 0.2364: decisive: 1555
+round2 32x32 vq gradient 3 as 1555: 1555 0.0177 565 0.1017 4444 0.1163: decisive: 1555
+round2 32x32 vq gradient 4 as 1555: 1555 0.0199 565 0.2301 4444 0.2260: decisive: 1555
+round2 32x32 vq waves 0 as 1555: 1555 0.1839 565 0.3603 4444 0.8957: decisive: 1555
+round2 32x32 vq waves 1 as 1555: 1555 0.1534 565 0.3276 4444 0.8533: decisive: 1555
+round2 32x32 vq waves 2 as 1555: 1555 0.1289 565 0.3288 4444 0.7898: decisive: 1555
+round2 32x32 vq waves 3 as 1555: 1555 0.1633 565 0.3436 4444 0.8824: decisive: 1555
+round2 32x32 vq waves 4 as 1555: 1555 0.1394 565 0.3178 4444 0.8450: decisive: 1555
+round2 32x32 vq blobs 0 as 1555: 1555 0.0312 565 0.1833 4444 0.2327: decisive: 1555
+round2 32x32 vq blobs 1 as 1555: 1555 0.0261 565 0.1371 4444 0.2112: decisive: 1555
+round2 32x32 vq blobs 2 as 1555: 1555 0.0561 565 0.2114 4444 0.3624: decisive: 1555
+round2 32x32 vq blobs 3 as 1555: 1555 0.0396 565 0.2024 4444 0.3460: decisive: 1555
+round2 32x32 vq blobs 4 as 1555: 1555 0.0369 565 0.2412 4444 0.3154: decisive: 1555
+round2 32x32 vq valuenoise 0 as 1555: 1555 0.1030 565 0.3286 4444 0.6812: decisive: 1555
+round2 32x32 vq valuenoise 1 as 1555: 1555 0.0943 565 0.3221 4444 0.6814: decisive: 1555
+round2 32x32 vq valuenoise 2 as 1555: 1555 0.0957 565 0.2968 4444 0.6543: decisive: 1555
+round2 32x32 vq valuenoise 3 as 1555: 1555 0.0976 565 0.2989 4444 0.6332: decisive: 1555
+round2 32x32 vq valuenoise 4 as 1555: 1555 0.0986 565 0.3063 4444 0.6883: decisive: 1555
+round2 32x32 vq binary 0 as 1555: 1555 0.0838 565 0.0515 4444 0.0958: decisive: 565
+round2 32x32 vq binary 1 as 1555: 1555 0.1244 565 0.0802 4444 0.0788: inconclusive
+round2 32x32 vq binary 2 as 1555: 1555 0.1179 565 0.0971 4444 0.1101: inconclusive
+round2 32x32 vq binary 3 as 1555: 1555 0.0715 565 0.0415 4444 0.0858: decisive: 565
+round2 32x32 vq binary 4 as 1555: 1555 0.1257 565 0.1059 4444 0.0715: inconclusive
+round2 tally 32x32 vq 1555: in scope correct 20 wrong 0 inconclusive 0 merged 0 of 20 | binary (out of scope) correct 0 wrong 2 inconclusive 3 merged 0 of 5
+round2 32x32 vq gradient 0 as 565: 1555 0.0716 565 0.0183 4444 0.2539: decisive: 565
+round2 32x32 vq gradient 1 as 565: 1555 0.0119 565 0.0099 4444 0.0645: inconclusive
+round2 32x32 vq gradient 2 as 565: 1555 0.1198 565 0.0257 4444 0.3339: decisive: 565
+round2 32x32 vq gradient 3 as 565: 1555 0.0280 565 0.0177 4444 0.1762: decisive: 565
+round2 32x32 vq gradient 4 as 565: 1555 0.0753 565 0.0199 4444 0.2960: decisive: 565
+round2 32x32 vq waves 0 as 565: 1555 0.6339 565 0.1835 4444 0.9412: decisive: 565
+round2 32x32 vq waves 1 as 565: 1555 0.5372 565 0.1532 4444 0.8269: decisive: 565
+round2 32x32 vq waves 2 as 565: 1555 0.4548 565 0.1289 4444 0.8241: decisive: 565
+round2 32x32 vq waves 3 as 565: 1555 0.6168 565 0.1632 4444 0.9155: decisive: 565
+round2 32x32 vq waves 4 as 565: 1555 0.4937 565 0.1394 4444 0.8392: decisive: 565
+round2 32x32 vq blobs 0 as 565: 1555 0.0665 565 0.0309 4444 0.3342: decisive: 565
+round2 32x32 vq blobs 1 as 565: 1555 0.0730 565 0.0263 4444 0.2952: decisive: 565
+round2 32x32 vq blobs 2 as 565: 1555 0.1661 565 0.0560 4444 0.4155: decisive: 565
+round2 32x32 vq blobs 3 as 565: 1555 0.1527 565 0.0396 4444 0.4817: decisive: 565
+round2 32x32 vq blobs 4 as 565: 1555 0.1150 565 0.0368 4444 0.4335: decisive: 565
+round2 32x32 vq valuenoise 0 as 565: 1555 0.3600 565 0.1032 4444 0.7555: decisive: 565
+round2 32x32 vq valuenoise 1 as 565: 1555 0.2805 565 0.0943 4444 0.7760: decisive: 565
+round2 32x32 vq valuenoise 2 as 565: 1555 0.3579 565 0.0956 4444 0.7274: decisive: 565
+round2 32x32 vq valuenoise 3 as 565: 1555 0.3019 565 0.0978 4444 0.7265: decisive: 565
+round2 32x32 vq valuenoise 4 as 565: 1555 0.3612 565 0.0988 4444 0.7552: decisive: 565
+round2 32x32 vq binary 0 as 565: 1555 0.0568 565 0.0371 4444 0.0587: decisive: 565
+round2 32x32 vq binary 1 as 565: 1555 0.0630 565 0.0741 4444 0.0446: inconclusive
+round2 32x32 vq binary 2 as 565: 1555 0.0824 565 0.0787 4444 0.1075: inconclusive
+round2 32x32 vq binary 3 as 565: 1555 0.0444 565 0.0271 4444 0.0591: decisive: 565
+round2 32x32 vq binary 4 as 565: 1555 0.1093 565 0.0689 4444 0.0790: inconclusive
+round2 tally 32x32 vq 565: in scope correct 19 wrong 0 inconclusive 1 merged 0 of 20 | binary (out of scope) correct 2 wrong 0 inconclusive 3 merged 0 of 5
+round2 32x32 vq gradient 0 as 4444: 1555 0.1051 565 0.0812 4444 0.0183: decisive: 4444
+round2 32x32 vq gradient 1 as 4444: 1555 0.0083 565 0.0060 4444 0.0091: inconclusive
+round2 32x32 vq gradient 2 as 4444: 1555 0.1209 565 0.0917 4444 0.0255: decisive: 4444
+round2 32x32 vq gradient 3 as 4444: 1555 0.0648 565 0.0416 4444 0.0176: decisive: 4444
+round2 32x32 vq gradient 4 as 4444: 1555 0.1047 565 0.0634 4444 0.0201: decisive: 4444
+round2 32x32 vq waves 0 as 4444: 1555 0.6162 565 0.5259 4444 0.1826: decisive: 4444
+round2 32x32 vq waves 1 as 4444: 1555 0.5469 565 0.4489 4444 0.1539: decisive: 4444
+round2 32x32 vq waves 2 as 4444: 1555 0.5242 565 0.4190 4444 0.1301: decisive: 4444
+round2 32x32 vq waves 3 as 4444: 1555 0.6073 565 0.5252 4444 0.1625: decisive: 4444
+round2 32x32 vq waves 4 as 4444: 1555 0.5754 565 0.4699 4444 0.1401: decisive: 4444
+round2 32x32 vq blobs 0 as 4444: 1555 0.1248 565 0.0907 4444 0.0312: decisive: 4444
+round2 32x32 vq blobs 1 as 4444: 1555 0.1341 565 0.1074 4444 0.0261: decisive: 4444
+round2 32x32 vq blobs 2 as 4444: 1555 0.2075 565 0.1458 4444 0.0562: decisive: 4444
+round2 32x32 vq blobs 3 as 4444: 1555 0.2083 565 0.1643 4444 0.0402: decisive: 4444
+round2 32x32 vq blobs 4 as 4444: 1555 0.1689 565 0.1295 4444 0.0365: decisive: 4444
+round2 32x32 vq valuenoise 0 as 4444: 1555 0.4491 565 0.3557 4444 0.1034: decisive: 4444
+round2 32x32 vq valuenoise 1 as 4444: 1555 0.4124 565 0.3263 4444 0.0944: decisive: 4444
+round2 32x32 vq valuenoise 2 as 4444: 1555 0.4397 565 0.3690 4444 0.0955: decisive: 4444
+round2 32x32 vq valuenoise 3 as 4444: 1555 0.4059 565 0.3284 4444 0.0976: decisive: 4444
+round2 32x32 vq valuenoise 4 as 4444: 1555 0.4462 565 0.3684 4444 0.0991: decisive: 4444
+round2 32x32 vq binary 0 as 4444: 1555 0.1017 565 0.0561 4444 0.0835: inconclusive
+round2 32x32 vq binary 1 as 4444: 1555 0.1741 565 0.1092 4444 0.1234: inconclusive
+round2 32x32 vq binary 2 as 4444: 1555 0.1509 565 0.0948 4444 0.1179: inconclusive
+round2 32x32 vq binary 3 as 4444: 1555 0.1259 565 0.0997 4444 0.0739: inconclusive
+round2 32x32 vq binary 4 as 4444: 1555 0.1566 565 0.1140 4444 0.1242: inconclusive
+round2 tally 32x32 vq 4444: in scope correct 19 wrong 0 inconclusive 1 merged 0 of 20 | binary (out of scope) correct 0 wrong 0 inconclusive 5 merged 0 of 5
+round2 32x64 plain gradient 0 as 1555: 1555 0.0174 565 0.1195 4444 0.1418: decisive: 1555
+round2 32x64 plain gradient 1 as 1555: 1555 0.0112 565 0.0375 4444 0.0810: decisive: 1555
+round2 32x64 plain gradient 2 as 1555: 1555 0.0140 565 0.0387 4444 0.1008: decisive: 1555
+round2 32x64 plain gradient 3 as 1555: 1555 0.0130 565 0.0915 4444 0.1145: decisive: 1555
+round2 32x64 plain gradient 4 as 1555: 1555 0.0239 565 0.1887 4444 0.2077: decisive: 1555
+round2 32x64 plain waves 0 as 1555: 1555 0.1045 565 0.3268 4444 0.5784: decisive: 1555
+round2 32x64 plain waves 1 as 1555: 1555 0.1110 565 0.3218 4444 0.6791: decisive: 1555
+round2 32x64 plain waves 2 as 1555: 1555 0.1241 565 0.2920 4444 0.6587: decisive: 1555
+round2 32x64 plain waves 3 as 1555: 1555 0.1303 565 0.3308 4444 0.7633: decisive: 1555
+round2 32x64 plain waves 4 as 1555: 1555 0.1110 565 0.3255 4444 0.6918: decisive: 1555
+round2 32x64 plain blobs 0 as 1555: 1555 0.0287 565 0.1412 4444 0.2240: decisive: 1555
+round2 32x64 plain blobs 1 as 1555: 1555 0.0337 565 0.1983 4444 0.2632: decisive: 1555
+round2 32x64 plain blobs 2 as 1555: 1555 0.0352 565 0.2007 4444 0.2913: decisive: 1555
+round2 32x64 plain blobs 3 as 1555: 1555 0.0166 565 0.0613 4444 0.1103: decisive: 1555
+round2 32x64 plain blobs 4 as 1555: 1555 0.0177 565 0.1017 4444 0.1548: decisive: 1555
+round2 32x64 plain valuenoise 0 as 1555: 1555 0.0763 565 0.2966 4444 0.5358: decisive: 1555
+round2 32x64 plain valuenoise 1 as 1555: 1555 0.0801 565 0.3075 4444 0.5516: decisive: 1555
+round2 32x64 plain valuenoise 2 as 1555: 1555 0.0798 565 0.2993 4444 0.5564: decisive: 1555
+round2 32x64 plain valuenoise 3 as 1555: 1555 0.0802 565 0.2694 4444 0.5508: decisive: 1555
+round2 32x64 plain valuenoise 4 as 1555: 1555 0.0764 565 0.2939 4444 0.5378: decisive: 1555
+round2 32x64 plain binary 0 as 1555: 1555 0.0742 565 0.0505 4444 0.0487: inconclusive
+round2 32x64 plain binary 1 as 1555: 1555 0.0926 565 0.0636 4444 0.0653: inconclusive
+round2 32x64 plain binary 2 as 1555: 1555 0.1024 565 0.0802 4444 0.1380: inconclusive
+round2 32x64 plain binary 3 as 1555: 1555 0.1008 565 0.0604 4444 0.0828: inconclusive
+round2 32x64 plain binary 4 as 1555: 1555 0.0564 565 0.0495 4444 0.0583: inconclusive
+round2 tally 32x64 plain 1555: in scope correct 20 wrong 0 inconclusive 0 merged 0 of 20 | binary (out of scope) correct 0 wrong 0 inconclusive 5 merged 0 of 5
+round2 32x64 plain gradient 0 as 565: 1555 0.0555 565 0.0168 4444 0.1561: decisive: 565
+round2 32x64 plain gradient 1 as 565: 1555 0.0292 565 0.0112 4444 0.1377: decisive: 565
+round2 32x64 plain gradient 2 as 565: 1555 0.0402 565 0.0140 4444 0.1708: decisive: 565
+round2 32x64 plain gradient 3 as 565: 1555 0.0366 565 0.0129 4444 0.1518: decisive: 565
+round2 32x64 plain gradient 4 as 565: 1555 0.0979 565 0.0239 4444 0.2956: decisive: 565
+round2 32x64 plain waves 0 as 565: 1555 0.3985 565 0.1044 4444 0.7157: decisive: 565
+round2 32x64 plain waves 1 as 565: 1555 0.3652 565 0.1110 4444 0.7626: decisive: 565
+round2 32x64 plain waves 2 as 565: 1555 0.3995 565 0.1244 4444 0.7698: decisive: 565
+round2 32x64 plain waves 3 as 565: 1555 0.3776 565 0.1304 4444 0.8341: decisive: 565
+round2 32x64 plain waves 4 as 565: 1555 0.3773 565 0.1108 4444 0.7718: decisive: 565
+round2 32x64 plain blobs 0 as 565: 1555 0.0871 565 0.0287 4444 0.3224: decisive: 565
+round2 32x64 plain blobs 1 as 565: 1555 0.0938 565 0.0337 4444 0.3217: decisive: 565
+round2 32x64 plain blobs 2 as 565: 1555 0.1183 565 0.0352 4444 0.3789: decisive: 565
+round2 32x64 plain blobs 3 as 565: 1555 0.0546 565 0.0167 4444 0.1823: decisive: 565
+round2 32x64 plain blobs 4 as 565: 1555 0.0953 565 0.0176 4444 0.2426: decisive: 565
+round2 32x64 plain valuenoise 0 as 565: 1555 0.2478 565 0.0763 4444 0.6881: decisive: 565
+round2 32x64 plain valuenoise 1 as 565: 1555 0.2651 565 0.0801 4444 0.6775: decisive: 565
+round2 32x64 plain valuenoise 2 as 565: 1555 0.2630 565 0.0800 4444 0.7088: decisive: 565
+round2 32x64 plain valuenoise 3 as 565: 1555 0.2884 565 0.0802 4444 0.6656: decisive: 565
+round2 32x64 plain valuenoise 4 as 565: 1555 0.2704 565 0.0763 4444 0.6899: decisive: 565
+round2 32x64 plain binary 0 as 565: 1555 0.0495 565 0.0375 4444 0.0414: inconclusive
+round2 32x64 plain binary 1 as 565: 1555 0.0463 565 0.0573 4444 0.0583: inconclusive
+round2 32x64 plain binary 2 as 565: 1555 0.0579 565 0.0573 4444 0.0767: inconclusive
+round2 32x64 plain binary 3 as 565: 1555 0.0779 565 0.0659 4444 0.0615: inconclusive
+round2 32x64 plain binary 4 as 565: 1555 0.0475 565 0.0333 4444 0.0521: inconclusive
+round2 tally 32x64 plain 565: in scope correct 20 wrong 0 inconclusive 0 merged 0 of 20 | binary (out of scope) correct 0 wrong 0 inconclusive 5 merged 0 of 5
+round2 32x64 plain gradient 0 as 4444: 1555 0.0492 565 0.0310 4444 0.0168: decisive: 4444
+round2 32x64 plain gradient 1 as 4444: 1555 0.0595 565 0.0549 4444 0.0111: decisive: 4444
+round2 32x64 plain gradient 2 as 4444: 1555 0.0726 565 0.0679 4444 0.0139: decisive: 4444
+round2 32x64 plain gradient 3 as 4444: 1555 0.0508 565 0.0307 4444 0.0131: decisive: 4444
+round2 32x64 plain gradient 4 as 4444: 1555 0.1099 565 0.0819 4444 0.0240: decisive: 4444
+round2 32x64 plain waves 0 as 4444: 1555 0.4126 565 0.3382 4444 0.1048: decisive: 4444
+round2 32x64 plain waves 1 as 4444: 1555 0.4394 565 0.3503 4444 0.1114: decisive: 4444
+round2 32x64 plain waves 2 as 4444: 1555 0.4327 565 0.3721 4444 0.1239: decisive: 4444
+round2 32x64 plain waves 3 as 4444: 1555 0.4500 565 0.3733 4444 0.1305: decisive: 4444
+round2 32x64 plain waves 4 as 4444: 1555 0.4598 565 0.3598 4444 0.1117: decisive: 4444
+round2 32x64 plain blobs 0 as 4444: 1555 0.1449 565 0.1202 4444 0.0283: decisive: 4444
+round2 32x64 plain blobs 1 as 4444: 1555 0.1322 565 0.0887 4444 0.0347: decisive: 4444
+round2 32x64 plain blobs 2 as 4444: 1555 0.1468 565 0.1103 4444 0.0354: decisive: 4444
+round2 32x64 plain blobs 3 as 4444: 1555 0.0782 565 0.0681 4444 0.0167: decisive: 4444
+round2 32x64 plain blobs 4 as 4444: 1555 0.1049 565 0.0944 4444 0.0174: decisive: 4444
+round2 32x64 plain valuenoise 0 as 4444: 1555 0.3444 565 0.2822 4444 0.0764: decisive: 4444
+round2 32x64 plain valuenoise 1 as 4444: 1555 0.3520 565 0.2886 4444 0.0805: decisive: 4444
+round2 32x64 plain valuenoise 2 as 4444: 1555 0.3507 565 0.2937 4444 0.0803: decisive: 4444
+round2 32x64 plain valuenoise 3 as 4444: 1555 0.3505 565 0.3047 4444 0.0802: decisive: 4444
+round2 32x64 plain valuenoise 4 as 4444: 1555 0.3424 565 0.2905 4444 0.0764: decisive: 4444
+round2 32x64 plain binary 0 as 4444: 1555 0.1024 565 0.0671 4444 0.0730: inconclusive
+round2 32x64 plain binary 1 as 4444: 1555 0.1061 565 0.0619 4444 0.0933: decisive: 565
+round2 32x64 plain binary 2 as 4444: 1555 0.1603 565 0.0954 4444 0.1012: inconclusive
+round2 32x64 plain binary 3 as 4444: 1555 0.1134 565 0.0883 4444 0.1018: inconclusive
+round2 32x64 plain binary 4 as 4444: 1555 0.0786 565 0.0617 4444 0.0567: inconclusive
+round2 tally 32x64 plain 4444: in scope correct 20 wrong 0 inconclusive 0 merged 0 of 20 | binary (out of scope) correct 0 wrong 1 inconclusive 4 merged 0 of 5
+round2 32x64 vq gradient 0 as 1555: 1555 0.0176 565 0.1240 4444 0.1427: decisive: 1555
+round2 32x64 vq gradient 1 as 1555: 1555 0.0113 565 0.0375 4444 0.0812: decisive: 1555
+round2 32x64 vq gradient 2 as 1555: 1555 0.0141 565 0.0387 4444 0.1014: decisive: 1555
+round2 32x64 vq gradient 3 as 1555: 1555 0.0127 565 0.0882 4444 0.1125: decisive: 1555
+round2 32x64 vq gradient 4 as 1555: 1555 0.0238 565 0.1887 4444 0.2077: decisive: 1555
+round2 32x64 vq waves 0 as 1555: 1555 0.1234 565 0.3354 4444 0.6300: decisive: 1555
+round2 32x64 vq waves 1 as 1555: 1555 0.1383 565 0.3384 4444 0.7407: decisive: 1555
+round2 32x64 vq waves 2 as 1555: 1555 0.1575 565 0.3159 4444 0.7186: decisive: 1555
+round2 32x64 vq waves 3 as 1555: 1555 0.1603 565 0.3485 4444 0.8053: decisive: 1555
+round2 32x64 vq waves 4 as 1555: 1555 0.1391 565 0.3422 4444 0.7598: decisive: 1555
+round2 32x64 vq blobs 0 as 1555: 1555 0.0344 565 0.1563 4444 0.2541: decisive: 1555
+round2 32x64 vq blobs 1 as 1555: 1555 0.0392 565 0.1968 4444 0.2792: decisive: 1555
+round2 32x64 vq blobs 2 as 1555: 1555 0.0407 565 0.2146 4444 0.3244: decisive: 1555
+round2 32x64 vq blobs 3 as 1555: 1555 0.0187 565 0.0715 4444 0.1230: decisive: 1555
+round2 32x64 vq blobs 4 as 1555: 1555 0.0202 565 0.1131 4444 0.1707: decisive: 1555
+round2 32x64 vq valuenoise 0 as 1555: 1555 0.0986 565 0.3153 4444 0.6010: decisive: 1555
+round2 32x64 vq valuenoise 1 as 1555: 1555 0.1034 565 0.3146 4444 0.5827: decisive: 1555
+round2 32x64 vq valuenoise 2 as 1555: 1555 0.1011 565 0.3036 4444 0.6208: decisive: 1555
+round2 32x64 vq valuenoise 3 as 1555: 1555 0.1066 565 0.3005 4444 0.6200: decisive: 1555
+round2 32x64 vq valuenoise 4 as 1555: 1555 0.0959 565 0.3139 4444 0.5920: decisive: 1555
+round2 32x64 vq binary 0 as 1555: 1555 0.0721 565 0.0492 4444 0.0473: inconclusive
+round2 32x64 vq binary 1 as 1555: 1555 0.0939 565 0.0645 4444 0.0663: inconclusive
+round2 32x64 vq binary 2 as 1555: 1555 0.1024 565 0.0802 4444 0.1380: inconclusive
+round2 32x64 vq binary 3 as 1555: 1555 0.1008 565 0.0604 4444 0.0828: inconclusive
+round2 32x64 vq binary 4 as 1555: 1555 0.0564 565 0.0495 4444 0.0583: inconclusive
+round2 tally 32x64 vq 1555: in scope correct 20 wrong 0 inconclusive 0 merged 0 of 20 | binary (out of scope) correct 0 wrong 0 inconclusive 5 merged 0 of 5
+round2 32x64 vq gradient 0 as 565: 1555 0.0560 565 0.0171 4444 0.1607: decisive: 565
+round2 32x64 vq gradient 1 as 565: 1555 0.0292 565 0.0112 4444 0.1374: decisive: 565
+round2 32x64 vq gradient 2 as 565: 1555 0.0402 565 0.0140 4444 0.1711: decisive: 565
+round2 32x64 vq gradient 3 as 565: 1555 0.0359 565 0.0126 4444 0.1474: decisive: 565
+round2 32x64 vq gradient 4 as 565: 1555 0.0978 565 0.0238 4444 0.2962: decisive: 565
+round2 32x64 vq waves 0 as 565: 1555 0.4547 565 0.1234 4444 0.7430: decisive: 565
+round2 32x64 vq waves 1 as 565: 1555 0.4322 565 0.1381 4444 0.8155: decisive: 565
+round2 32x64 vq waves 2 as 565: 1555 0.4748 565 0.1579 4444 0.8172: decisive: 565
+round2 32x64 vq waves 3 as 565: 1555 0.4560 565 0.1606 4444 0.8610: decisive: 565
+round2 32x64 vq waves 4 as 565: 1555 0.4470 565 0.1386 4444 0.8348: decisive: 565
+round2 32x64 vq blobs 0 as 565: 1555 0.0998 565 0.0341 4444 0.3535: decisive: 565
+round2 32x64 vq blobs 1 as 565: 1555 0.1076 565 0.0391 4444 0.3391: decisive: 565
+round2 32x64 vq blobs 2 as 565: 1555 0.1442 565 0.0409 4444 0.4081: decisive: 565
+round2 32x64 vq blobs 3 as 565: 1555 0.0604 565 0.0189 4444 0.2034: decisive: 565
+round2 32x64 vq blobs 4 as 565: 1555 0.1047 565 0.0201 4444 0.2611: decisive: 565
+round2 32x64 vq valuenoise 0 as 565: 1555 0.3020 565 0.0982 4444 0.7314: decisive: 565
+round2 32x64 vq valuenoise 1 as 565: 1555 0.3192 565 0.1035 4444 0.6991: decisive: 565
+round2 32x64 vq valuenoise 2 as 565: 1555 0.3413 565 0.1016 4444 0.7401: decisive: 565
+round2 32x64 vq valuenoise 3 as 565: 1555 0.3704 565 0.1069 4444 0.7049: decisive: 565
+round2 32x64 vq valuenoise 4 as 565: 1555 0.3350 565 0.0958 4444 0.7307: decisive: 565
+round2 32x64 vq binary 0 as 565: 1555 0.0481 565 0.0365 4444 0.0402: inconclusive
+round2 32x64 vq binary 1 as 565: 1555 0.0470 565 0.0581 4444 0.0592: inconclusive
+round2 32x64 vq binary 2 as 565: 1555 0.0579 565 0.0573 4444 0.0767: inconclusive
+round2 32x64 vq binary 3 as 565: 1555 0.0779 565 0.0659 4444 0.0615: inconclusive
+round2 32x64 vq binary 4 as 565: 1555 0.0475 565 0.0333 4444 0.0521: inconclusive
+round2 tally 32x64 vq 565: in scope correct 20 wrong 0 inconclusive 0 merged 0 of 20 | binary (out of scope) correct 0 wrong 0 inconclusive 5 merged 0 of 5
+round2 32x64 vq gradient 0 as 4444: 1555 0.0498 565 0.0312 4444 0.0169: decisive: 4444
+round2 32x64 vq gradient 1 as 4444: 1555 0.0599 565 0.0552 4444 0.0112: decisive: 4444
+round2 32x64 vq gradient 2 as 4444: 1555 0.0721 565 0.0674 4444 0.0139: decisive: 4444
+round2 32x64 vq gradient 3 as 4444: 1555 0.0508 565 0.0307 4444 0.0131: decisive: 4444
+round2 32x64 vq gradient 4 as 4444: 1555 0.1088 565 0.0810 4444 0.0238: decisive: 4444
+round2 32x64 vq waves 0 as 4444: 1555 0.4274 565 0.3661 4444 0.1229: decisive: 4444
+round2 32x64 vq waves 1 as 4444: 1555 0.4690 565 0.3852 4444 0.1386: decisive: 4444
+round2 32x64 vq waves 2 as 4444: 1555 0.4530 565 0.3976 4444 0.1576: decisive: 4444
+round2 32x64 vq waves 3 as 4444: 1555 0.4844 565 0.3971 4444 0.1630: decisive: 4444
+round2 32x64 vq waves 4 as 4444: 1555 0.5040 565 0.4047 4444 0.1390: decisive: 4444
+round2 32x64 vq blobs 0 as 4444: 1555 0.1588 565 0.1322 4444 0.0338: decisive: 4444
+round2 32x64 vq blobs 1 as 4444: 1555 0.1462 565 0.1006 4444 0.0393: decisive: 4444
+round2 32x64 vq blobs 2 as 4444: 1555 0.1655 565 0.1269 4444 0.0404: decisive: 4444
+round2 32x64 vq blobs 3 as 4444: 1555 0.0886 565 0.0763 4444 0.0192: decisive: 4444
+round2 32x64 vq blobs 4 as 4444: 1555 0.1174 565 0.1045 4444 0.0202: decisive: 4444
+round2 32x64 vq valuenoise 0 as 4444: 1555 0.3813 565 0.3096 4444 0.0984: decisive: 4444
+round2 32x64 vq valuenoise 1 as 4444: 1555 0.3807 565 0.3096 4444 0.1039: decisive: 4444
+round2 32x64 vq valuenoise 2 as 4444: 1555 0.3940 565 0.3332 4444 0.1019: decisive: 4444
+round2 32x64 vq valuenoise 3 as 4444: 1555 0.4005 565 0.3414 4444 0.1079: decisive: 4444
+round2 32x64 vq valuenoise 4 as 4444: 1555 0.3702 565 0.3166 4444 0.0953: decisive: 4444
+round2 32x64 vq binary 0 as 4444: 1555 0.0996 565 0.0653 4444 0.0710: inconclusive
+round2 32x64 vq binary 1 as 4444: 1555 0.1076 565 0.0628 4444 0.0947: decisive: 565
+round2 32x64 vq binary 2 as 4444: 1555 0.1603 565 0.0954 4444 0.1012: inconclusive
+round2 32x64 vq binary 3 as 4444: 1555 0.1134 565 0.0883 4444 0.1018: inconclusive
+round2 32x64 vq binary 4 as 4444: 1555 0.0786 565 0.0617 4444 0.0567: inconclusive
+round2 tally 32x64 vq 4444: in scope correct 20 wrong 0 inconclusive 0 merged 0 of 20 | binary (out of scope) correct 0 wrong 1 inconclusive 4 merged 0 of 5
