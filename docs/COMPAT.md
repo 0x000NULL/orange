@@ -28,3 +28,13 @@ Every title's licence screen renders.
 | Soulcalibur (USA) | `.chd` (RomM 30018) | renders since kind-5 sprite globals open their list (its watchdog was waiting on list 0's end); since the G2 channel-0 end raises bit 15, its title screen (f280) leads into a title/attract loop (2026-10-20); textures on codes 3 and 5 | 745 / 2334 / 28 |
 | *spare* Power Stone 2 (USA) | `.chd` (RomM 29972) | reads its filesystem; no TA traffic yet | 0 / 1 / 12 |
 | *spare* Shenmue (USA) disc 1 | `.chd` (RomM 30007) | textured globals (512x512 code 8, 128x128 code 10) whose textures nothing writes yet; one render | 1 / 111 / 193 |
+
+Added 2026-10-21 for the code census; not exit titles. Measured
+at c2421c3: 3000 fields, Start at 600-610 and 1200-1210 (renders at field 3000).
+
+| Title | Images | Result | renders |
+|---|---|---|---|
+| Dead or Alive 2 (USA) | `.chd` (RomM 29860) | no render by field 3000 with that input | 0 |
+| Virtua Tennis (USA) | `.chd` (RomM 30074) | no render by field 3000 with that input | 0 |
+| Virtua Fighter 3tb (USA) | `.chd` (RomM 30072) | renders; textures on code 2 (VQ) | 487 |
+| Space Channel 5 (USA) | `.chd` (RomM 30021) | renders; textures on codes 1, 2 and 3 (its code 3 with bit 26) | 1443 |
