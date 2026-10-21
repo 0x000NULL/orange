@@ -21,6 +21,18 @@ pub fn open(path: &Path) -> io::Result<Disc> {
     imp::open(path)
 }
 
+/// The raw track metadata strings (`CHGD`/`CHT2`/`CHTR`), as the image states them, before any LBA
+/// is assigned (diagnostics: the image's own track table).
+#[cfg(feature = "chd")]
+pub fn metadata(path: &Path) -> io::Result<Vec<String>> {
+    imp::metadata(path)
+}
+
+#[cfg(not(feature = "chd"))]
+pub fn metadata(path: &Path) -> io::Result<Vec<String>> {
+    Err(io::Error::new(io::ErrorKind::Unsupported, format!("{}: built without CHD support", path.display())))
+}
+
 #[cfg(not(feature = "chd"))]
 pub fn open(path: &Path) -> io::Result<Disc> {
     Err(io::Error::new(io::ErrorKind::Unsupported, format!("{}: built without CHD support", path.display())))
@@ -98,6 +110,21 @@ mod imp {
             pregap: field("PREGAP").and_then(|v| v.parse().ok()).unwrap_or(0),
             pregap_stored: field("PGTYPE").is_some_and(|v| v.starts_with('V')),
         })
+    }
+
+    pub fn metadata(path: &Path) -> io::Result<Vec<String>> {
+        let f = File::open(path).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
+        let mut chd = chd::Chd::open(BufReader::new(f), None).map_err(|e| bad(path, format!("CHD: {e}")))?;
+        let refs: Vec<_> = chd.metadata_refs().collect();
+        let mut out = Vec::new();
+        for r in refs {
+            let m = r.read(chd.inner()).map_err(|e| bad(path, format!("CHD metadata: {e}")))?;
+            if m.metatag == CHGD || m.metatag == CHT2 || m.metatag == CHTR {
+                let end = m.value.iter().position(|&b| b == 0).unwrap_or(m.value.len());
+                out.push(String::from_utf8_lossy(&m.value[..end]).into_owned());
+            }
+        }
+        Ok(out)
     }
 
     pub fn open(path: &Path) -> io::Result<Disc> {

@@ -42,6 +42,7 @@ fn main() -> ExitCode {
     let mut regs_at: Option<u32> = None;
     let mut flash_writes: Vec<(usize, Vec<u8>)> = Vec::new();
     let mut reg_reads: Vec<(u32, u32)> = Vec::new();
+    let mut tracks = false;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => match args.next().and_then(|v| v.parse().ok()) {
@@ -226,6 +227,8 @@ fn main() -> ExitCode {
                 Some(r) => reg_reads.push(r),
                 None => return usage("--reg-read needs ADDR=VAL (hex)"),
             },
+            // the disc's track table: a .chd's raw metadata, then our track model (diagnostics)
+            "--tracks" => tracks = true,
             "--flash-write" => match args.next().and_then(|v| {
                 let (off, hex) = v.split_once('=')?;
                 let off = u32::from_str_radix(off, 16).ok()? as usize;
@@ -267,6 +270,19 @@ fn main() -> ExitCode {
     }
     // a run-only patch of the synthesized flash (observation runs; never written to disk)
     dc.bus.reg_reads.extend(reg_reads.iter().copied());
+    if tracks {
+        if disc.extension().is_some_and(|e| e.eq_ignore_ascii_case("chd")) {
+            match orange_core::disc::chd::metadata(&disc) {
+                Ok(m) => m.iter().for_each(|t| eprintln!("chd meta {t}")),
+                Err(e) => eprintln!("chd meta: {e}"),
+            }
+        }
+        if let Some(d) = &dc.disc {
+            for t in &d.tracks {
+                eprintln!("track {} lba {} frames {} {}", t.number, t.lba, t.frames, if t.audio { "audio" } else { "data" });
+            }
+        }
+    }
     for (off, bytes) in &flash_writes {
         match dc.bus.flash.get_mut(*off..off + bytes.len()) {
             Some(f) => f.copy_from_slice(bytes),
