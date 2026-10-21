@@ -11,9 +11,13 @@
 //!   Everything else it touches goes to `other` and is logged, for the driver to show its map.
 //! - The ARM's clock: **provisional** 1/8 of the SH-4's (no allowed source read gives it yet).
 //!
-//! The SH-4's view of the register area (00700000h-00707FFFh) is a plain register file.
+//! The SH-4's view of the register area (00700000h-00707FFFh) is a plain register file, except
+//! the channel area and the select/status registers (channel.rs), which **both sides share as one
+//! file** (ours, a hypothesis: the SH-4's 00700000h+x and the ARM's 00800000h+x are the same
+//! register x there). Sound output (M5) is channel.rs's mixer, paced by emulated time.
 
 pub mod arm;
+pub mod channel;
 pub mod intc;
 
 use std::collections::BTreeMap;
@@ -56,6 +60,21 @@ pub struct Aica {
     pub intc: intc::Intc,
     /// When set, every write into the register area by either side (diagnostics, M5's survey).
     pub reg_log: Option<RegLog>,
+    /// The shared part of the register file (channel.rs), by byte, offsets from the area's start.
+    pub file: Vec<u8>,
+    pub voices: Vec<channel::Voice>,
+    /// Output samples (stereo frames) made so far, against emulated time.
+    pub samples: u64,
+    /// Stereo frames made and not yet taken (interleaved left, right), at most `OUT_MAX`.
+    pub out: Vec<i16>,
+}
+
+/// The most stereo frames `out` holds before the oldest are dropped (two seconds).
+pub const OUT_MAX: usize = 2 * channel::OUT_RATE as usize;
+
+/// Whether a register offset is in the shared file.
+fn shared(o: usize) -> bool {
+    o < channel::AREA || (channel::SELECT & !3..channel::POSITION + 4).contains(&o)
 }
 
 /// Writes into the register area, in order: the SH-4's at 00700000h-00707FFFh and the ARM's at
@@ -110,6 +129,10 @@ impl Default for Aica {
             arm_watch: None,
             intc: intc::Intc::default(),
             reg_log: None,
+            file: vec![0; REG_SIZE as usize],
+            voices: vec![channel::Voice::default(); channel::CHANNELS],
+            samples: 0,
+            out: Vec::new(),
         }
     }
 }
@@ -125,13 +148,24 @@ impl Aica {
         (REG_BASE..REG_BASE + REG_SIZE).contains(&a)
     }
 
-    pub fn read(&self, a: u32) -> u32 {
+    /// The SH-4's read of `n` bytes at `a`.
+    pub fn read(&mut self, a: u32, n: usize) -> u32 {
+        let o = (a - REG_BASE) as usize;
+        if shared(o) {
+            return shared_read(&self.file, &mut self.voices, o, n);
+        }
         self.regs.get(&(a & !3)).copied().unwrap_or(0)
     }
 
-    pub fn write(&mut self, a: u32, v: u32) {
+    /// The SH-4's write of `n` bytes at `a`.
+    pub fn write(&mut self, a: u32, v: u32, n: usize) {
         if let Some(l) = self.reg_log.as_mut() {
             l.push(0, a, v, 0);
+        }
+        let o = (a - REG_BASE) as usize;
+        if shared(o) {
+            shared_write(&mut self.file, &mut self.voices, o, v, n);
+            return;
         }
         self.regs.insert(a & !3, v);
         if a & !3 == ARM_RESET {
@@ -147,8 +181,25 @@ impl Aica {
         }
     }
 
-    /// Runs the ARM until it has caught up with `sh4_cycles` (in SH-4 cycles).
+    /// Makes the output up to `sh4_cycles` (in SH-4 cycles): 48 kHz against the SH-4's clock.
+    pub fn mix_to(&mut self, aram: &[u8], sh4_cycles: u64) {
+        // CYCLES_PER_FIELD SH-4 cycles a field, 60000/1001 fields a second
+        let due = sh4_cycles as u128 * channel::OUT_RATE as u128 * 1001 / (crate::CYCLES_PER_FIELD as u128 * 60_000);
+        while self.samples < due as u64 {
+            let (l, r) = channel::mix(&self.file, &mut self.voices, aram);
+            self.out.push(l);
+            self.out.push(r);
+            self.samples += 1;
+        }
+        if self.out.len() > 2 * OUT_MAX {
+            let extra = self.out.len() - 2 * OUT_MAX;
+            self.out.drain(..extra);
+        }
+    }
+
+    /// Runs the ARM until it has caught up with `sh4_cycles` (in SH-4 cycles), and the output.
     pub fn run_to(&mut self, aram: &mut [u8], sh4_cycles: u64) {
+        self.mix_to(aram, sh4_cycles);
         let target = sh4_cycles / CLOCK_DIVIDER;
         if !self.running {
             self.cycles = target;
@@ -163,6 +214,8 @@ impl Aica {
             watch: self.arm_watch.as_mut(),
             intc: &mut self.intc,
             reg_log: self.reg_log.as_mut(),
+            file: &mut self.file,
+            voices: &mut self.voices,
         };
         while bus.now < target {
             bus.pc = cpu.pc();
@@ -190,6 +243,29 @@ struct ArmBus<'a> {
     watch: Option<&'a mut ArmWatch>,
     intc: &'a mut intc::Intc,
     reg_log: Option<&'a mut RegLog>,
+    file: &'a mut [u8],
+    voices: &'a mut [channel::Voice],
+}
+
+/// The ARM's register area (00800000h-00807FFFh) as offsets.
+fn arm_reg(a: u32) -> Option<usize> {
+    (0x0080_0000..0x0080_0000 + REG_SIZE).contains(&a).then(|| (a - 0x0080_0000) as usize)
+}
+
+fn shared_read(file: &[u8], voices: &mut [channel::Voice], o: usize, n: usize) -> u32 {
+    let v = channel::status(file, voices, o)
+        .map(|w| w >> (8 * (o & 3)))
+        .unwrap_or_else(|| (0..n).fold(0, |v, i| v | (file[(o + i) & (file.len() - 1)] as u32) << (8 * i)));
+    if n == 4 { v } else { v & ((1 << (8 * n)) - 1) }
+}
+
+fn shared_write(file: &mut [u8], voices: &mut [channel::Voice], o: usize, v: u32, n: usize) {
+    for i in 0..n {
+        file[(o + i) & (file.len() - 1)] = (v >> (8 * i)) as u8;
+    }
+    for i in 0..n {
+        channel::written(file, voices, o + i);
+    }
 }
 
 impl ArmBus<'_> {
@@ -224,7 +300,13 @@ impl ArmBus<'_> {
                 self.other(a, None);
                 self.intc.read(a)
             }
-            None => self.other(a, None),
+            None => match arm_reg(a).filter(|&o| shared(o)) {
+                Some(o) => {
+                    self.other(a, None);
+                    shared_read(self.file, self.voices, o, n)
+                }
+                None => self.other(a, None),
+            },
         }
     }
 
@@ -253,6 +335,9 @@ impl ArmBus<'_> {
                 }
                 if intc::Intc::owns(a) {
                     self.intc.write(a, v);
+                }
+                if let Some(o) = arm_reg(a).filter(|&o| shared(o)) {
+                    shared_write(self.file, self.voices, o, v, n);
                 }
                 self.other(a, Some(v));
             }
@@ -348,10 +433,10 @@ mod tests {
         assert!(!a.running);
         a.run_to(&mut aram, 80_000);
         assert_eq!(a.arm.instr_count, 0);
-        a.write(ARM_RESET, 1);
+        a.write(ARM_RESET, 1, 4);
         a.run_to(&mut aram, 160_000);
         assert_eq!(a.arm.instr_count, 0, "bit 0 set keeps it held");
-        a.write(ARM_RESET, 0);
+        a.write(ARM_RESET, 0, 4);
         a.run_to(&mut aram, 240_000);
         assert!(a.arm.instr_count > 0);
     }
@@ -364,7 +449,7 @@ mod tests {
         let mut a = Aica::default();
         a.run_to(&mut aram, 8000);
         assert_eq!(&aram[0xF8..0xFC], &[0; 4], "held in reset at boot");
-        a.write(ARM_RESET, 0);
+        a.write(ARM_RESET, 0, 4);
         a.run_to(&mut aram, 16000);
         assert_eq!(u32::from_le_bytes(aram[0xF8..0xFC].try_into().unwrap()), 0x4345_5845);
     }
@@ -397,7 +482,7 @@ mod tests {
                 aram[0x40 + 4 * i..0x44 + 4 * i].copy_from_slice(&w.to_le_bytes());
             }
             let mut a = Aica::default();
-            a.write(ARM_RESET, 0);
+            a.write(ARM_RESET, 0, 4);
             // two counts to overflow, with room to spare
             a.run_to(&mut aram, 8 * (64 + 3 * intc::TIMER_TICK_ARM_CYCLES));
             if enable {
@@ -418,7 +503,7 @@ mod tests {
             // reset: b 8; undefined: b .; 8: the op
             arm_words(&mut aram, &[0xEA00_0000, 0xEAFF_FFFE, op, 0xEAFF_FFFE]);
             let mut a = Aica::default();
-            a.write(ARM_RESET, 0);
+            a.write(ARM_RESET, 0, 4);
             a.run_to(&mut aram, 800);
             assert_eq!(a.arm.pc(), 4, "{op:08X}");
         }
@@ -427,4 +512,4 @@ mod tests {
 
 // Save states (crate::state): the machine's fields in a fixed order; diagnostics are not kept.
 crate::fields!(Access { reads, writes, last, first_pc });
-crate::fields!(Aica { arm, running, regs, other, cycles, intc });
+crate::fields!(Aica { arm, running, regs, other, cycles, intc, file, voices, samples });

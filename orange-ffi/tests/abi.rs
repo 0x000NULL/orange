@@ -199,7 +199,7 @@ fn audio_is_paced_at_48_khz() {
         run(c, 1);
         let mut buf = vec![1i16; 4096];
         let n = unsafe { fb_orange_audio_read(c, buf.as_mut_ptr(), 2048) };
-        assert!(buf[..n * 2].iter().all(|&s| s == 0), "silence until M5");
+        assert!(buf[..n * 2].iter().all(|&s| s == 0), "hello starts no channel: silence");
         assert!(buf[n * 2..].iter().all(|&s| s == 1), "nothing written past the frames returned");
         total += n;
     }

@@ -47,6 +47,8 @@ pub struct Machine {
     pub g2dma: crate::holly::g2dma::G2Dma,
     /// The AICA: its register file and its ARM (aica/).
     pub aica: crate::aica::Aica,
+    /// The width of the register access under way (Other targets), for the AICA's shared file.
+    reg_n: usize,
     /// Bytes sent through the SCIF: our programs' TTY.
     pub serial: Vec<u8>,
     /// TMU, INTC, RTC, DMAC and the other P4 modules.
@@ -146,6 +148,7 @@ impl Machine {
             aram: vec![0; ARAM_SIZE],
             g2dma: Default::default(),
             aica: Default::default(),
+            reg_n: 4,
             serial: Vec::new(),
             onchip: OnChip::default(),
             pvr: Pvr::default(),
@@ -263,7 +266,7 @@ impl Machine {
             crate::maple::MDST => 0, // the DMA has always finished
             a if crate::aica::Aica::owns(a) => {
                 self.log_access(a, None);
-                self.aica.read(a)
+                self.aica.read(a, self.reg_n)
             }
             a if crate::holly::g2dma::G2Dma::owns(a) => {
                 self.log_access(a, None);
@@ -331,7 +334,7 @@ impl Machine {
                 if a & !3 == crate::aica::ARM_RESET {
                     self.aica.note(format!("cycle {} sh4 writes 00702C00h = {v:08X}", self.onchip.now));
                 }
-                self.aica.write(a, v);
+                self.aica.write(a, v, self.reg_n);
             }
             a if crate::holly::g2dma::G2Dma::owns(a) => {
                 self.log_access(a, Some(v));
@@ -634,7 +637,10 @@ macro_rules! access {
                     get(&self.aram, o)
                 }
                 Target::P4(a) => self.reg_read(a) as $t,
-                Target::Other(p) => self.reg_read(p) as $t,
+                Target::Other(p) => {
+                    self.reg_n = $n;
+                    self.reg_read(p) as $t
+                }
             }
         }
         #[inline]
@@ -658,7 +664,10 @@ macro_rules! access {
                 // Flash writes go through the FLASHROM syscall (M4 models the chip's commands).
                 Target::Flash(_) => self.unmodelled += 1,
                 Target::P4(a) => self.reg_write(a, v as u32),
-                Target::Other(p) => self.reg_write(p, v as u32),
+                Target::Other(p) => {
+                    self.reg_n = $n;
+                    self.reg_write(p, v as u32)
+                }
             }
         }
     };

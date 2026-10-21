@@ -17,9 +17,8 @@ pub const MAX_H: usize = 480;
 /// 59.94 Hz: the SH-4's 200 MHz over our field of `CYCLES_PER_FIELD` cycles, reduced.
 pub const FPS_NUM: u32 = 20_000_000;
 pub const FPS_DEN: u32 = 333_667;
-const SAMPLE_RATE: u32 = 48_000;
-/// Audio frames kept unread at most: about 200 ms (CORE-ABI v1.0).
-const AUDIO_CAP: f64 = 9_600.0;
+/// Audio frames kept unread at most: about 200 ms (CORE-ABI v1.0); the oldest go first.
+const AUDIO_CAP: usize = 9_600;
 /// Fields the lid stays open on a swap (CORE-ABI v1.3).
 const SWAP_FIELDS: u32 = 60;
 const PORTS: usize = 4;
@@ -84,8 +83,8 @@ pub struct Core {
     ports: [Port; PORTS],
     frame: Vec<u8>,
     size: (u32, u32),
-    /// Audio frames owed to the app (silence until M5), fractional.
-    audio: f64,
+    /// Stereo frames made and not yet read (interleaved), at most `AUDIO_CAP`.
+    audio: std::collections::VecDeque<i16>,
     /// A field has run since create or reset: the flash can no longer be restored.
     started: bool,
     /// `set_rtc`'s local time, kept for when the clock is modelled (no allowed source yet says
@@ -182,7 +181,7 @@ impl Core {
             ports,
             frame: vec![0; MAX_W * MAX_H * 4],
             size: (MAX_W as u32, MAX_H as u32),
-            audio: 0.0,
+            audio: Default::default(),
             started: false,
             rtc: None,
             poisoned: false,
@@ -202,7 +201,7 @@ impl Core {
                 self.dc = dc;
                 self.started = false;
                 self.id = id;
-                self.audio = 0.0;
+                self.audio.clear();
                 self.picture();
                 FbStatus::Ok
             }
@@ -215,7 +214,12 @@ impl Core {
         self.apply_input();
         self.dc.run_field();
         self.picture();
-        self.audio = (self.audio + SAMPLE_RATE as f64 * FPS_DEN as f64 / FPS_NUM as f64).min(AUDIO_CAP);
+        // the AICA's mixer, 48 kHz paced by emulated time (orange_core::aica::channel)
+        self.audio.extend(self.dc.bus.aica.out.drain(..));
+        if self.audio.len() > 2 * AUDIO_CAP {
+            let extra = self.audio.len() - 2 * AUDIO_CAP;
+            self.audio.drain(..extra);
+        }
     }
 
     /// The machine as a state (`orange_core::state`): no disc, no saves, no host inputs. None
@@ -318,11 +322,12 @@ impl Core {
         self.size
     }
 
-    /// Silence, paced by emulated time (the AICA's output is M5).
+    /// The AICA's output (M5), 48 kHz stereo, paced by emulated time.
     pub fn audio_read(&mut self, out: &mut [i16]) -> usize {
-        let n = (self.audio as usize).min(out.len() / 2);
-        out[..n * 2].fill(0);
-        self.audio -= n as f64;
+        let n = (self.audio.len() / 2).min(out.len() / 2);
+        for (o, s) in out[..n * 2].iter_mut().zip(self.audio.drain(..n * 2)) {
+            *o = s;
+        }
         n
     }
 

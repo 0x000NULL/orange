@@ -51,6 +51,7 @@ fn main() -> ExitCode {
     let mut tracks = false;
     let mut tex_list = false;
     let mut aica_regs: Option<PathBuf> = None;
+    let mut wav: Option<PathBuf> = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => match args.next().and_then(|v| v.parse().ok()) {
@@ -222,6 +223,10 @@ fn main() -> ExitCode {
             // the VBR at each logged exception, and the words at VBR + 100h, + 400h, + 600h at the
             // end (the stall census, group A; runtime values only)
             "--vectors" => vectors = true,
+            "--wav" => match args.next() {
+                Some(p) => wav = Some(PathBuf::from(p)),
+                None => return usage("--wav needs OUT.wav"),
+            },
             "--aica-regs" => match args.next() {
                 Some(p) => aica_regs = Some(PathBuf::from(p)),
                 None => return usage("--aica-regs needs OUT.tsv"),
@@ -412,6 +417,7 @@ fn main() -> ExitCode {
     }
     let t0 = std::time::Instant::now();
     let c0 = dc.cpu.cycles;
+    let mut sound: Vec<i16> = Vec::new();
     for n in 1..=frames {
         dc.bus.maple.pressed = presses.iter().filter(|(_, from, to)| (*from..=*to).contains(&n)).fold(0, |m, (b, _, _)| m | b);
         if hot_from == Some(n) {
@@ -421,6 +427,9 @@ fn main() -> ExitCode {
             *census.borrow_mut() = TexCensus { pair: co_resident, ..Default::default() };
         }
         dc.run_field();
+        if wav.is_some() {
+            sound.append(&mut dc.bus.aica.out);
+        }
         if let Some(every) = timeline
             && n % every == 0
         {
@@ -742,6 +751,14 @@ fn main() -> ExitCode {
             let op = u32::from_le_bytes(dc.bus.aram[o..o + 4].try_into().unwrap());
             eprintln!("arm {a:06X}: {op:08X}  {}", orange_core::aica::arm::cpu::disasm::arm(op, a));
         }
+    }
+    if let Some(out) = &wav {
+        if let Err(e) = std::fs::write(out, orange_test::wav(&sound, orange_core::aica::channel::OUT_RATE as u32)) {
+            eprintln!("wav: {}: {e}", out.display());
+            return ExitCode::from(2);
+        }
+        let peak = sound.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0);
+        eprintln!("wav: {} frames, peak {peak}, to {}", sound.len() / 2, out.display());
     }
     if let (Some(out), Some(l)) = (&aica_regs, &dc.bus.aica.reg_log) {
         // one write per line: field, side (sh4/arm), address, value, ARM PC; counts to stderr
