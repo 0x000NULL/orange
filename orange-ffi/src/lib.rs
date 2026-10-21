@@ -258,7 +258,7 @@ fn ip_bin(disc: &mut Disc) -> Option<(ipbin::Meta, [u8; 0x100])> {
 fn fields((m, header): (ipbin::Meta, [u8; 0x100])) -> Probe {
     let areas = [(b'U', 1), (b'J', 2), (b'E', 8)].iter().filter(|(c, _)| m.areas.as_bytes().contains(c)).map(|(_, bit)| bit).sum();
     // padding may be spaces or NULs
-    let trim = |f: &str| f.trim_matches(|c: char| c == ' ' || c == ' ').to_string();
+    let trim = |f: &str| f.trim_matches(|c: char| c == ' ' || c == '\0').to_string();
     Probe { game_id: game_id(&trim(&m.product), &header), title: trim(&m.title), areas }
 }
 
