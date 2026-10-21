@@ -831,9 +831,20 @@ fn clut_roughness(vram: &[u8], addr: u32, w: u32, h: u32, w3: u32, fmt: u32, pal
         if n == 0 { 0.0 } else { sum / n as f64 }
     };
     let mut r: Vec<(String, f64)> = Vec::new();
+    // candidates whose decodes of this texture are identical count as one in the verdict
+    // (2026-10-20): (names joined with '=', R, the decode)
+    let mut groups: Vec<(String, f64, Vec<[f32; 4]>)> = Vec::new();
+    let mut add = |name: &str, c: Vec<[f32; 4]>| {
+        let v = rough(&c);
+        r.push((name.to_string(), v));
+        match groups.iter_mut().find(|g| g.2 == c) {
+            Some(g) => g.0 = format!("{}={name}", g.0),
+            None => groups.push((name.to_string(), v, c)),
+        }
+    };
     let raw = texels16(vram, addr, w, h, false);
     for (name, e) in [("1555", Encoding::Argb1555), ("565", Encoding::Rgb565), ("4444", Encoding::Argb4444)] {
-        r.push((name.to_string(), rough(&raw.iter().map(|&v| e.decode(v)).collect::<Vec<_>>())));
+        add(name, raw.iter().map(|&v| e.decode(v)).collect());
     }
     for (name, bits, bank) in CLUT_CANDIDATES {
         let base = bank(w3) as usize;
@@ -845,11 +856,15 @@ fn clut_roughness(vram: &[u8], addr: u32, w: u32, h: u32, w3: u32, fmt: u32, pal
                 c.push(palette_colour(fmt, palette[(base + idx) % 1024]));
             }
         }
-        r.push((name.to_string(), rough(&c)));
+        add(name, c);
     }
     let all = r.iter().map(|(n, v)| format!("{n} {v:.4}")).collect::<Vec<_>>().join(" ");
-    r.sort_by(|a, b| a.1.total_cmp(&b.1));
-    let verdict = if r[1].1 > 0.0 && r[0].1 * 1.5 <= r[1].1 { format!("decisive: {}", r[0].0) } else { "inconclusive".to_string() };
+    let mut g: Vec<(String, f64)> = groups.into_iter().map(|(n, v, _)| (n, v)).collect();
+    g.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let verdict = match g.get(1) {
+        Some(next) if next.1 > 0.0 && g[0].1 * 1.5 <= next.1 => format!("decisive: {}", g[0].0),
+        _ => "inconclusive".to_string(),
+    };
     format!("{all}: {verdict}")
 }
 
@@ -1098,6 +1113,10 @@ mod tests {
         let cases = [
             (4, 5u32 << 21, 80, "C4-ii"),
             (4, 5 << 21, 0, "C4-i"),
+            // bits 26-21 = 00h: the candidates reading the same entries decode identically and
+            // count as one (2026-10-20)
+            (4, 0, 0, "C4-i=C4-ii"),
+            (8, 0, 0, "C8-i=C8-ii=C8-iii"),
             // bits 26-21 = 21h: (ii) bank 1, (iii) bank 2
             (8, 0x21 << 21, 0, "C8-i"),
             // bits 26-21 = 01h: (ii) bank 1, (iii) bank 0
