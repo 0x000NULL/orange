@@ -1,11 +1,13 @@
 # Orange's C ABI for the apps, CORE-ABI v1.9 (`orange-ffi`, prefix `fb_orange_`)
 
-Status: **for final review** (2026-10-21), M7 and M4, implemented on
-the branch `m7-ffi` (gated on hello, cputest and fbtest; the six exit titles' states). CORE-ABI
-**v1.9** (Peach's v1.8 came first). The interface is complete for everything with a source: the
-disc, the pads, the picture, paced audio, identity, states, the flash (`sram_*`), the VMU cards
-(`card_*`) and `set_rtc`. After both apps' last pass it is frozen, and `m7-ffi`
-merges to main on its gate and CI. **The apps pin Orange only at the freeze.** Types are
+Status: **FROZEN 2026-10-21 at 270b2f0**, agreed by both apps (Android's
+final pass; iOS's three conditions applied at 270b2f0): its Linux-box gate (workspace tests debug
+and release, clippy, the title goldens and the six exit titles' state round trips) and branch CI
+run **39675002191** green. Any change is a new CORE-ABI revision. M7 and
+M4, gated on hello, cputest and fbtest. CORE-ABI **v1.9** (Peach's v1.8 came first). The interface
+is complete for everything with a source: the disc, the pads, the picture, paced audio, identity,
+states, the flash (`sram_*`), the VMU cards (`card_*`) and `set_rtc`. **The apps pin Orange from
+the freeze.** Types are
 CORE-ABI's: `FbFile` (v1.3) and `FbStatus`, with v1.8's `FB_ERR_IO` (7: the disc couldn't be
 read). The apps' early comments (Android and iOS, 2026-10-21) are folded in below.
 
