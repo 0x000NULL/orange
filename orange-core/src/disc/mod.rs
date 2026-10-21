@@ -108,9 +108,27 @@ pub fn open(path: &Path) -> io::Result<Disc> {
     }
 }
 
+/// A seekable byte source: a file, or an app's callback (orange-ffi).
+pub trait ReadSeek: Read + Seek + Send {}
+impl<T: Read + Seek + Send> ReadSeek for T {}
+
+/// Opens a sheet's track file by the name the sheet gives it: the file and its length.
+pub type Opener<'a> = dyn FnMut(&str) -> io::Result<(Box<dyn ReadSeek>, u64)> + 'a;
+
+/// An opener for the files beside a sheet at `path`.
+pub(crate) fn beside(path: &Path) -> impl FnMut(&str) -> io::Result<(Box<dyn ReadSeek>, u64)> + '_ {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    move |name| {
+        let p = dir.join(name);
+        let file = File::open(&p).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", p.display())))?;
+        let len = file.metadata()?.len();
+        Ok((Box::new(file), len))
+    }
+}
+
 /// A track stored in a file of whole frames (`.gdi` and `.cue` tracks).
 pub struct FileTrack {
-    file: File,
+    file: Box<dyn ReadSeek>,
     /// Where the track's first frame starts in the file.
     offset: u64,
     /// Bytes per frame in the file: 2352 (raw) or 2048 (cooked).
@@ -122,11 +140,10 @@ pub struct FileTrack {
 }
 
 impl FileTrack {
-    pub fn open(path: &Path, offset: u64, frame_bytes: u64, audio: bool) -> io::Result<(Self, u32)> {
-        let file = File::open(path).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
-        let len = file.metadata()?.len();
+    /// A track from `offset` in `file` (`len` bytes, named `name` in errors) to its end.
+    pub fn new(file: Box<dyn ReadSeek>, len: u64, name: &str, offset: u64, frame_bytes: u64, audio: bool) -> io::Result<(Self, u32)> {
         if frame_bytes != RAW as u64 && frame_bytes != SECTOR as u64 {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{}: {frame_bytes}-byte frames", path.display())));
+            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{name}: {frame_bytes}-byte frames")));
         }
         let frames = (len.saturating_sub(offset) / frame_bytes) as u32;
         let data_at = if !audio && frame_bytes == RAW as u64 { 16 } else { 0 };

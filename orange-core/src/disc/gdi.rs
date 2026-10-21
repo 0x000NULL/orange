@@ -2,13 +2,17 @@
 //! text): a first line with the track count, then per track `number lba type sector_size file
 //! offset`, where type 4 is data and 0 audio, and the file name may be quoted.
 
-use super::{Disc, FileTrack, Track, bad, words};
+use super::{Disc, FileTrack, Opener, Track, bad, beside, words};
 use std::io;
 use std::path::Path;
 
 pub fn open(path: &Path) -> io::Result<Disc> {
     let text = std::fs::read_to_string(path).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
-    let dir = path.parent().unwrap_or(Path::new("."));
+    parse(&text, path, &mut beside(path))
+}
+
+/// A `.gdi`'s text, its track files opened by name through `open` (`path` names it in errors).
+pub fn parse(text: &str, path: &Path, open: &mut Opener) -> io::Result<Disc> {
     let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
     let count: usize = lines.next().and_then(|l| l.parse().ok()).ok_or_else(|| bad(path, "no track count"))?;
     let mut tracks = Vec::new();
@@ -25,7 +29,8 @@ pub fn open(path: &Path) -> io::Result<Disc> {
             4 => false,
             k => return Err(bad(path, format!("track {number} has type {k}"))),
         };
-        let (src, frames) = FileTrack::open(&dir.join(&w[4]), offset, size, audio)?;
+        let (file, len) = open(&w[4])?;
+        let (src, frames) = FileTrack::new(file, len, &w[4], offset, size, audio)?;
         tracks.push(Track { number, lba, frames, audio, src: Box::new(src) });
     }
     if tracks.len() != count {

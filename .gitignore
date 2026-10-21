@@ -29,4 +29,6 @@ __pycache__/
 
 # Our own test programs: built outputs are committed, the build tree is not
 !tests/roms/bin/**
+# basket's shared disc-probe set: synthetic (built by code, no bytes from any disc), MIT, a few KB
+!orange-ffi/tests/disc-probe/**
 /tests/roms/build/
