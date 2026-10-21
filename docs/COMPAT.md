@@ -38,3 +38,8 @@ at c2421c3: 3000 fields, Start at 600-610 and 1200-1210 (renders at field 3000).
 | Virtua Tennis (USA) | `.chd` (RomM 30074) | no render by field 3000 with that input | 0 |
 | Virtua Fighter 3tb (USA) | `.chd` (RomM 30072) | renders; textures on code 2 (VQ) | 487 |
 | Space Channel 5 (USA) | `.chd` (RomM 30021) | renders; textures on codes 1, 2 and 3 (its code 3 with bit 26) | 1443 |
+| Phantasy Star Online Ver. 2 (USA) | `.chd` (RomM 29968) | renders; textures on code 1 | 286 |
+| Ready 2 Rumble Boxing (USA) | `.chd` (RomM 29983) | renders; textures on code 2 (one 256x256) | 2855 |
+| MSR - Metropolis Street Racer (USA) | `.chd` (RomM 29928) | renders; textures on code 2 (one 256x256) | 15 |
+| Rez (Europe) | `.chd` (RomM 29991) | no render by field 3000 with that input | 0 |
+| Tony Hawk's Pro Skater 2 (USA) | `.chd` (RomM 30060) | renders, untextured only | 5 |
