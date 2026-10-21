@@ -41,6 +41,7 @@ fn main() -> ExitCode {
     let mut ta_dump: Option<PathBuf> = None;
     let mut regs_at: Option<u32> = None;
     let mut flash_writes: Vec<(usize, Vec<u8>)> = Vec::new();
+    let mut reg_reads: Vec<(u32, u32)> = Vec::new();
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => match args.next().and_then(|v| v.parse().ok()) {
@@ -216,6 +217,15 @@ fn main() -> ExitCode {
                 Some(a) => regs_at = Some(a),
                 None => return usage("--regs-at needs a hex PC"),
             },
+            // ADDR=VAL (hex physical address, hex value) -> an unmodelled register reads VAL
+            // (value variation, run-only; diagnostics)
+            "--reg-read" => match args.next().and_then(|v| {
+                let (a, val) = v.split_once('=')?;
+                Some((u32::from_str_radix(a, 16).ok()?, u32::from_str_radix(val, 16).ok()?))
+            }) {
+                Some(r) => reg_reads.push(r),
+                None => return usage("--reg-read needs ADDR=VAL (hex)"),
+            },
             "--flash-write" => match args.next().and_then(|v| {
                 let (off, hex) = v.split_once('=')?;
                 let off = u32::from_str_radix(off, 16).ok()? as usize;
@@ -256,6 +266,7 @@ fn main() -> ExitCode {
         dc.bus.ta_dump = Some(Vec::new());
     }
     // a run-only patch of the synthesized flash (observation runs; never written to disk)
+    dc.bus.reg_reads.extend(reg_reads.iter().copied());
     for (off, bytes) in &flash_writes {
         match dc.bus.flash.get_mut(*off..off + bytes.len()) {
             Some(f) => f.copy_from_slice(bytes),

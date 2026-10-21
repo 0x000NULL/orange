@@ -60,6 +60,9 @@ pub struct Machine {
     regs: HashMap<u32, u32>,
     /// Accesses that went to `regs`.
     pub unmodelled: u64,
+    /// Value-variation experiments (diagnostics, `--reg-read`; empty by default): an unmodelled
+    /// register reads this value instead of its last write.
+    pub reg_reads: std::collections::HashMap<u32, u32>,
     /// Writes into the boot ROM (ignored).
     pub rom_writes: u64,
     /// When set, every access that went to `regs`, by address (area 4, the tile accelerator's
@@ -133,6 +136,7 @@ impl Machine {
             mdstar: 0,
             regs: HashMap::new(),
             unmodelled: 0,
+            reg_reads: std::collections::HashMap::new(),
             rom_writes: 0,
             access_log: None,
             watch: None,
@@ -253,7 +257,10 @@ impl Machine {
             _ => {
                 self.unmodelled += 1;
                 self.log_access(a, None);
-                self.regs.get(&a).copied().unwrap_or(0)
+                match self.reg_reads.get(&a) {
+                    Some(&v) => v,
+                    None => self.regs.get(&a).copied().unwrap_or(0),
+                }
             }
         }
     }
@@ -553,6 +560,15 @@ impl Bus for Machine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reg_read_override_answers_an_unmodelled_register() {
+        let mut m = Machine::new();
+        m.write32(0xA05F_688C, 5);
+        assert_eq!(m.read32(0xA05F_688C), 5, "an unmodelled register reads its last write");
+        m.reg_reads.insert(0x005F_688C, 0xFFFF_FFFF);
+        assert_eq!(m.read32(0xA05F_688C), 0xFFFF_FFFF, "unless overridden");
+    }
 
     #[test]
     fn a_watch_hits_at_the_access_after_the_skipped_ones() {
