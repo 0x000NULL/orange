@@ -41,12 +41,14 @@ pub struct Dreamcast {
 
 pub type RenderHook = Box<dyn FnMut(&pvr::RenderJob, &mut [u8])>;
 
-/// The last `PcRing::LEN` instructions run as (PC, opcode, SR, R0-R15 after it), frozen at the first jump into the boot
-/// ROM area (physical 0-1FFFFFh), where no program should go once booted, at a branch to itself
-/// (the same instruction and registers twice running), or 16 instructions after a watched access.
+/// The last `PcRing::LEN` instructions run as (PC, SR, R0-R15 after it), frozen at the first jump
+/// into the boot ROM area (physical 0-1FFFFFh), where no program should go once booted, at a branch
+/// to itself (the same PC, SR and registers twice running), or 16 instructions after a watched
+/// access. No opcodes: a title's instructions are never decoded or printed (rule of
+/// 2026-10-21; CLEAN-ROOM).
 #[derive(Clone, Debug, Default)]
 pub struct PcRing {
-    pub ring: std::collections::VecDeque<(u32, u16, u32, [u32; 16])>, // pc, op, sr, r
+    pub ring: std::collections::VecDeque<(u32, u32, [u32; 16])>, // pc, sr, r
     /// The PC that froze the ring.
     pub frozen_at: Option<u32>,
     /// The field it froze in and the rule that froze it.
@@ -143,14 +145,9 @@ impl Dreamcast {
             if let Some(r) = self.pc_ring.as_mut()
                 && r.frozen_at.is_none()
             {
-                // the opcode through the bus: the MMU is off for every program we trace so far
-                let op = {
-                    use sh4::Bus;
-                    self.bus.read16(self.cpu.cur_pc)
-                };
-                let entry = (self.cpu.cur_pc, op, self.cpu.sr, self.cpu.r);
+                let entry = (self.cpu.cur_pc, self.cpu.sr, self.cpu.r);
                 if r.ring.back() == Some(&entry) {
-                    // the same instruction with the same registers again: a branch to itself (a halt)
+                    // the same PC with the same registers again: a branch to itself (a halt)
                     r.frozen_at = Some(self.cpu.cur_pc);
                     r.frozen_by = Some((self.field, "a branch to itself"));
                 } else {

@@ -352,8 +352,14 @@ fn main() -> ExitCode {
     }
     if trace {
         eprintln!(
-            "fields {} cycles {} pc {:08X} unimplemented {} (last {:?}) syscalls {} unmodelled {}",
-            dc.field, dc.cpu.cycles, dc.cpu.pc, dc.cpu.unimplemented, dc.cpu.last_unimplemented, dc.hle.calls, dc.bus.unmodelled
+            "fields {} cycles {} pc {:08X} unimplemented {} (last {}) syscalls {} unmodelled {}",
+            dc.field,
+            dc.cpu.cycles,
+            dc.cpu.pc,
+            dc.cpu.unimplemented,
+            last_unimplemented(dc.cpu.last_unimplemented),
+            dc.hle.calls,
+            dc.bus.unmodelled
         );
         if !dc.hle.gd_calls.is_empty() {
             let calls: Vec<String> = dc.hle.gd_calls.iter().map(|((s, f), n)| format!("({s},{f}) x{n}")).collect();
@@ -537,8 +543,7 @@ fn main() -> ExitCode {
     }
     for (pc, (n, v)) in dc.bus.watch_pcs.clone() {
         // the next two instructions show what is done with the value (a test, a mask)
-        let (o1, o2) = (dc.bus.peek32(pc.wrapping_add(2)), dc.bus.peek32(pc.wrapping_add(6)));
-        eprintln!("watch pc {pc:08X} x{n} last {v:08X} next ops {:04X} {:04X} {:04X} {:04X}", o1 & 0xFFFF, o1 >> 16, o2 & 0xFFFF, o2 >> 16);
+        eprintln!("watch pc {pc:08X} x{n} last {v:08X}");
     }
     if let Some(r) = &dc.pc_ring {
         // first, so a frozen ring is never read as the end of the run
@@ -548,13 +553,13 @@ fn main() -> ExitCode {
         }
         eprintln!("pcs (frozen at {:08X?}, watch hit {:08X?}):", r.frozen_at, dc.bus.watch_hit);
         let n = r.ring.len();
-        for (i, (pc, op, sr, regs)) in r.ring.iter().enumerate() {
+        for (i, (pc, sr, regs)) in r.ring.iter().enumerate() {
             // the registers in full for the last 8 instructions, R0 before that
             if pcs_full || i + 8 >= n {
                 let rs: Vec<String> = regs.iter().map(|v| format!("{v:08X}")).collect();
-                eprintln!("pc {pc:08X} op {op:04X} sr {sr:08X} r {}", rs.join(" "));
+                eprintln!("pc {pc:08X} sr {sr:08X} r {}", rs.join(" "));
             } else {
-                eprintln!("pc {pc:08X} op {op:04X} sr {sr:08X} r0 {:08X}", regs[0]);
+                eprintln!("pc {pc:08X} sr {sr:08X} r0 {:08X}", regs[0]);
             }
         }
     }
@@ -797,6 +802,17 @@ fn tex_roughness(vram: &[u8], addr: u32, w: u32, h: u32, vq: bool) -> String {
     // a flat texture gives 0 for every encoding: nothing to compare
     let verdict = if r[1].1 > 0.0 && r[0].1 * 1.5 <= r[1].1 { format!("decisive: {}", r[0].0) } else { "inconclusive".to_string() };
     format!("{all}: {verdict}")
+}
+
+/// The last unimplemented instruction for `--trace`: its PC, and its opcode only inside our own
+/// boot-ROM image (physical 0-1FFFFFh); a title's opcodes are never printed (rule of
+/// 2026-10-21; CLEAN-ROOM).
+fn last_unimplemented(last: Option<(u32, u16)>) -> String {
+    match last {
+        None => "none".to_string(),
+        Some((pc, op)) if pc & 0x1FFF_FFFF < 0x0020_0000 => format!("pc {pc:08X} op {op:04X}"),
+        Some((pc, _)) => format!("pc {pc:08X}"),
+    }
 }
 
 /// A palette entry in 8108h's format (pvr.html: 0 ARGB1555, 1 RGB565, 2 ARGB4444, 3 ARGB8888),
