@@ -267,8 +267,8 @@ fn cards_are_the_controllers_vmus() {
         assert!(blank[255 * 512..255 * 512 + 16].iter().all(|&b| b == 0x55), "formatted");
         let mut mine = blank.clone();
         mine[0] = 0xAB;
-        assert_eq!(fb_orange_card_write(c, 1, mine.as_ptr(), 131_071), FbStatus::ErrSave);
-        assert_eq!(fb_orange_card_write(c, 4, mine.as_ptr(), 131_072), FbStatus::ErrSave);
+        assert_eq!(fb_orange_card_write(c, 1, mine.as_ptr(), 131_071), FbStatus::ErrArg);
+        assert_eq!(fb_orange_card_write(c, 4, mine.as_ptr(), 131_072), FbStatus::ErrArg);
         assert_eq!(fb_orange_card_write(c, 1, mine.as_ptr(), 131_072), FbStatus::Ok);
         run(c, 2);
         assert_eq!(fb_orange_card_write(c, 2, mine.as_ptr(), 131_072), FbStatus::Ok, "a swap after the first frame");
@@ -284,6 +284,68 @@ fn cards_are_the_controllers_vmus() {
         assert!(!fb_orange_card_dirty(c, 2));
         fb_orange_destroy(c);
     }
+}
+
+fn fixture(name: &str) -> Vec<u8> {
+    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/layouts").join(name)).unwrap()
+}
+
+/// Layout stability (Peach's rule, iOS's condition): the flash's and the VMU's layout 0, committed
+/// as fixtures, are what a fresh core makes and what every later core still takes. When a layout
+/// changes, its fixture is added beside these, and these stay: they must still load (migrated)
+/// on `sram_write`/`card_write`.
+#[test]
+fn layout_zero_fixtures_load_and_match_a_fresh_core() {
+    if std::env::var_os("ORANGE_WRITE_LAYOUTS").is_some() {
+        // writes the fixtures from a fresh core (done once, for layout 0; never over a committed one)
+        let d = Disc::new("hello", "gdi");
+        let (c, _) = d.create();
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/layouts");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut f, mut v) = (vec![0u8; 262_144], vec![0u8; 131_072]);
+        unsafe {
+            fb_orange_sram_read(c, f.as_mut_ptr(), f.len());
+            fb_orange_card_read(c, 0, v.as_mut_ptr(), v.len());
+            fb_orange_destroy(c);
+        }
+        for (n, b) in [("flash-layout0.bin", &f), ("vmu-layout0.bin", &v)] {
+            assert!(!dir.join(n).exists(), "{n} is committed: a new layout gets a new fixture");
+            std::fs::write(dir.join(n), b).unwrap();
+        }
+    }
+    let flash = fixture("flash-layout0.bin");
+    let vmu = fixture("vmu-layout0.bin");
+    assert_eq!((flash.len(), vmu.len()), (262_144, 131_072));
+    let d = Disc::new("hello", "gdi");
+    let (c, _) = d.create();
+    unsafe {
+        let mut now = vec![0u8; 262_144];
+        fb_orange_sram_read(c, now.as_mut_ptr(), now.len());
+        assert_eq!(now, flash, "a fresh core's flash is layout 0");
+        let mut card = vec![0u8; 131_072];
+        fb_orange_card_read(c, 0, card.as_mut_ptr(), card.len());
+        assert_eq!(card, vmu, "a fresh card is layout 0");
+        assert_eq!(fb_orange_sram_write(c, flash.as_ptr(), flash.len()), FbStatus::Ok);
+        assert_eq!(fb_orange_card_write(c, 3, vmu.as_ptr(), vmu.len()), FbStatus::Ok);
+        fb_orange_sram_read(c, now.as_mut_ptr(), now.len());
+        fb_orange_card_read(c, 3, card.as_mut_ptr(), card.len());
+        assert_eq!((now, card), (flash, vmu), "layout 0 read back as written");
+        fb_orange_destroy(c);
+    }
+}
+
+/// A sheet with a byte outside printable ASCII is not a sheet: FB_ERR_ROM from the probe and from
+/// create_disc alike (one grammar, so an import never takes what create_disc refuses).
+#[test]
+fn a_non_ascii_sheet_is_rom_for_both() {
+    let mut d = Disc::new("hello", "gdi");
+    let text = String::from_utf8(d.mems[0].data.clone()).unwrap().replace("track03.bin", "tr\u{e4}ck03.bin");
+    d.mems[0].data = text.into_bytes();
+    let f = d.files();
+    let mut s = FbStatus::Ok;
+    assert!(unsafe { fb_orange_create_disc(f.as_ptr(), f.len(), &mut s) }.is_null());
+    assert_eq!(s, FbStatus::ErrRom);
+    assert_eq!(unsafe { fb_orange_probe(f.as_ptr(), f.len(), null_mut(), 0, null_mut(), 0, null_mut()) }, FbStatus::ErrRom);
 }
 
 /// CORE-ABI v1.0 test 4, and the refusals.
@@ -312,6 +374,9 @@ fn a_state_round_trips_and_others_are_refused() {
         assert_eq!(fb_orange_state_load(c, theirs.as_ptr(), theirs.len()), FbStatus::ErrState);
         assert_eq!(fb_orange_state_load(c, s.as_ptr(), s.len() - 1), FbStatus::ErrState);
         assert_eq!(fb_orange_state_load(c, null(), 0), FbStatus::ErrState);
+        let huge = vec![0u8; ORANGE_STATE_MAX + 1];
+        assert_eq!(fb_orange_state_load(c, huge.as_ptr(), huge.len()), FbStatus::ErrState, "past the bound");
+        assert!(s.len() <= ORANGE_STATE_MAX);
         assert_eq!(save(c), now);
         let (mut p, mut l) = (null_mut(), 0usize);
         assert_eq!(fb_orange_state_save(c, null_mut(), &mut l), FbStatus::ErrArg);

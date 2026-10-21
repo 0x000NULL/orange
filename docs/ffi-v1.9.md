@@ -52,8 +52,8 @@ and of v1.8: `FB_ERR_IO`.
 | `pad_analog` | true for a plugged-in controller |
 | `audio_read` | 48 kHz stereo, paced by emulated time (800.8 frames a field). **In this draft: silence** (the AICA's output is M5); the pace is real, so the apps' audio path and test 3 run unchanged when sound arrives |
 | `sram_*` | **the console's flash, one per console, not per game** (M4, 2026-10-21; Peach's internal.bup shape): **exactly 262144 bytes**, the whole synthesized flash (memory.html's 256 KB; the whole of it, so a later finding about its layout never changes the file's size). **Our synthesized layout only**: the apps keep and restore the bytes this core gave them, never a flash from anywhere else (no BIOS and no flash, ever). The apps store one Orange flash file and restore it before every first frame; `sram_write` takes exactly 262144 bytes before the first frame (another length `FB_ERR_ARG`; the right length after the first frame `FB_ERR_SAVE`; either changes nothing). It survives `reset`; a state never carries it, so a load never rolls it back. `sram_dirty` once the game writes or erases it (the FLASHROM calls), cleared by `sram_read`; the apps keep a `.bak` before each overwrite |
-| `card_*` | **slot = port** (0-3): that controller's **VMU**, exactly **131072 bytes** (Comstedt's flashmem.html: 256 blocks of 512), in flash order. **Slot 0 is not `sram_*`** (the flash is; Starfruit's precedent). Default: slot 0 in, formatted blank (flashmem.html's layout; the root block's fields provisional, CLEAN-ROOM), slots 1-3 out. `card_size`/`read`/`write`/`dirty` address the 131072 bytes whether or not the card is in, so the apps save and restore it without inserting it. `card_write` takes exactly 131072 bytes at any time (v1.3: before the first frame the boot restore, after it a swap); another length or slot is `FB_ERR_SAVE` and changes nothing. Cards survive `reset`; a state never carries them. **Titles do not see the cards yet**: the Maple memory function's replies have no allowed source (COMPAT, "Not in this draft") |
-| `state_*` | **Orange's own format** (M4, `orange-core/src/state.rs`, Mango's framework): the magic `ORNGCORE`, its version (1), the disc's identity (IP.BIN's product number and version, FNV-1a 64s of its device information and title: 32 bytes), then tagged sections (`SH4 `, `BUS `, `HLE `, `MISC`) of little-endian fields, independent of the host. About 27 MB (RAM 16 MiB, video RAM 8 MiB, sound RAM 2 MiB, the rest); **the apps compress it**. **No disc, no flash, no VMU, no host inputs**: a load keeps the live ones. Another version's, another disc's (a set's other disc included) or a damaged state is `FB_ERR_STATE` and changes nothing. `state_save` allocates; `buffer_free` frees it |
+| `card_*` | **slot = port** (0-3): that controller's **VMU**, exactly **131072 bytes** (Comstedt's flashmem.html: 256 blocks of 512), in flash order. **Slot 0 is not `sram_*`** (the flash is; Starfruit's precedent). Default: slot 0 in, formatted blank (flashmem.html's layout; the root block's fields provisional, CLEAN-ROOM), slots 1-3 out. `card_size`/`read`/`write`/`dirty` address the 131072 bytes whether or not the card is in, so the apps save and restore it without inserting it. `card_write` takes exactly 131072 bytes at any time (v1.3: before the first frame the boot restore, after it a swap); **another length, or a slot above 3, is `FB_ERR_ARG`** and changes nothing (with writes allowed at any time, `FB_ERR_SAVE` has no case: iOS's condition). Cards survive `reset`; a state never carries them. **`card_dirty`** is set when a title writes the card (none can yet) and **cleared by `card_read`** (and by `card_write`), as `sram_dirty` is: the apps write a VMU file only when it changed. **Titles do not see the cards yet**: the Maple memory function's replies have no allowed source (COMPAT, "Not in this draft") |
+| `state_*` | **Orange's own format** (M4, `orange-core/src/state.rs`, Mango's framework): the magic `ORNGCORE`, its version (1), the disc's identity (IP.BIN's product number and version, FNV-1a 64s of its device information and title: 32 bytes), then tagged sections (`SH4 `, `BUS `, `HLE `, `MISC`) of little-endian fields, independent of the host. About 27 MB (RAM 16 MiB, video RAM 8 MiB, sound RAM 2 MiB, the rest; 27.0-27.8 MB measured on the six exit titles); **the apps compress it**. **A state is at most 64 MiB** (`ORANGE_STATE_MAX`, 67108864 bytes): `state_save` never makes a larger one, and `state_load` refuses a larger one with `FB_ERR_STATE` before reading it, so the apps may refuse a file whose raw length is past it before inflating it. **No disc, no flash, no VMU, no host inputs**: a load keeps the live ones. Another version's, another disc's (a set's other disc included) or a damaged state is `FB_ERR_STATE` and changes nothing. `state_save` allocates; `buffer_free` frees it |
 | `reset` | a power-on with the same disc; host inputs stay |
 
 ## 2. v1.9
@@ -132,6 +132,13 @@ No new types and no new status. `FbStatus`, `FbFile`, `FbDisplay`, `FbPadKind` a
     of what a title sends to a card. The LCD and the VMU's clock are later still. No VMU
     minigames (out of scope).
   - **The flash: in** (M4, 2026-10-21, on `m7-ffi`; part 1's `sram_*` row).
+  - **Layout stability** (Peach's rule; iOS's condition): the flash's and the VMU's bytes are
+    **layout 0**, committed as fixtures (`orange-ffi/tests/layouts/flash-layout0.bin`,
+    `vmu-layout0.bin`: what a fresh core makes). Neither image has room for a header the guest
+    would not see, so a later layout is told from layout 0 by its content, and **every later
+    `orange-ffi` reads every earlier layout and migrates it on `sram_write`/`card_write`**: the
+    stored bytes survive a later finding (the VMU's provisional root block most of all). A new
+    layout adds its fixture beside these; these stay and must still load.
   - **Rumble** (M4): v1.3 `rumble` for the Puru Puru pack.
   - **The clock:** `set_rtc` is in the additions, accepted and stored; it reaches the machine
     when an allowed source gives the real-time clock (the one-page look found none).
@@ -196,10 +203,15 @@ The rulings (2026-10-21); the apps may still comment:
 
 ## Sheets (for the apps' "is this folder complete" check)
 
+**The probe and `create_disc` apply this one grammar, through the same parser** (`parse_sheet` in
+`orange-ffi`), so an import never accepts a sheet that `create_disc` then refuses (iOS's
+condition; tested).
+
 Android asked for the grammar the core accepts, so the apps can mirror it (as they mirror cue
 FILE lines). Both sheets are read the same way first: at most 64 KiB; a UTF-8 BOM is skipped;
 **every other byte must be printable ASCII, tab, CR or LF** (a sheet with any other byte is not a
-sheet, so a non-ASCII file name is not accepted); lines end in LF or CRLF; leading and trailing
+sheet, so a non-ASCII file name is not accepted: **`FB_ERR_ROM`**, readable but not a disc, from the
+probe and `create_disc` alike); lines end in LF or CRLF; leading and trailing
 blanks and empty lines are ignored. Words are split on blanks; a double-quoted word may hold
 blanks (`"track 03.bin"`), quotes are not part of the name. **A file a sheet names is matched
 against `files[1..count]` by its base name** (any `/` or `\` directories dropped), ASCII

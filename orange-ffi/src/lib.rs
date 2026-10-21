@@ -193,16 +193,7 @@ fn probe_inner(files: &Files) -> Option<Probe> {
     if first.size <= SHEET_LIMIT
         && let Some(text) = sheet_text(files)
     {
-        let path = Path::new(name.as_str());
-        let mut open = |n: &str| files.open(n);
-        let first_word = text.split_whitespace().next().unwrap_or("");
-        let mut disc = if first_word.parse::<u32>().is_ok() {
-            gdi::parse(&text, path, &mut open).ok()?
-        } else if text.lines().any(|l| l.trim_start().get(..4).is_some_and(|w| w.eq_ignore_ascii_case("FILE"))) {
-            cue::parse(&text, path, &mut open).ok()?
-        } else {
-            return None;
-        };
+        let mut disc = parse_sheet(files, name, &text)?.ok()?;
         return ip_bin(&mut disc).map(fields);
     }
     // a single track or image: its first sector, cooked or raw. Raw when it has the sync
@@ -233,6 +224,22 @@ fn read_at(r: &mut CallbackReader, at: u64, buf: &mut [u8]) -> Option<usize> {
         }
     }
     Some(n)
+}
+
+/// A sheet's text as a disc, the one grammar the probe and `create_disc` share (docs/ffi-v1.9.md,
+/// "Sheets"): None when it is neither a `.gdi` (a leading track count) nor a `.cue` (a FILE
+/// line); otherwise the parse, an error for a bad sheet or a track file not given.
+fn parse_sheet(files: &Files, name: &str, text: &str) -> Option<io::Result<Disc>> {
+    let path = Path::new(name);
+    let mut open = |n: &str| files.open(n);
+    let first_word = text.split_whitespace().next().unwrap_or("");
+    if first_word.parse::<u32>().is_ok() {
+        Some(gdi::parse(text, path, &mut open))
+    } else if text.lines().any(|l| l.trim_start().get(..4).is_some_and(|w| w.eq_ignore_ascii_case("FILE"))) {
+        Some(cue::parse(text, path, &mut open))
+    } else {
+        None
+    }
 }
 
 /// files[0] as a sheet's text: printable ASCII and line ends only (a BOM allowed).
@@ -350,7 +357,7 @@ pub unsafe extern "C" fn fb_orange_probe(
 
 // ---- The core (docs/ffi-v1.9.md, parts 1 and 2: a draft, on m7-ffi until the freeze) ----------
 
-pub use machine::{FB_DISPLAY_ASPECT_4_3, FB_DISPLAY_VARIABLE_SIZE, FbDisplay, FbInfo};
+pub use machine::{FB_DISPLAY_ASPECT_4_3, FB_DISPLAY_VARIABLE_SIZE, FbDisplay, FbInfo, STATE_MAX as ORANGE_STATE_MAX};
 
 /// The opaque core handle.
 pub type FbCore = machine::Core;
@@ -573,7 +580,8 @@ pub unsafe extern "C" fn fb_orange_state_save(core: *mut FbCore, out: *mut *mut 
         return FbStatus::ErrArg;
     }
     machine::status(core, |c| {
-        let b = c.state_save().into_boxed_slice();
+        let Some(v) = c.state_save() else { return FbStatus::ErrState };
+        let b = v.into_boxed_slice();
         unsafe {
             *out_len = b.len();
             *out = Box::into_raw(b).cast::<u8>();
@@ -640,7 +648,8 @@ pub unsafe extern "C" fn fb_orange_card_read(core: *const FbCore, slot: u32, out
     machine::with(core.cast_mut(), 0, |c| c.card_read(slot, out))
 }
 
-/// Exactly 131072 bytes at any time; another length or slot is FB_ERR_SAVE, nothing changed.
+/// Exactly 131072 bytes at any time; another length or a slot above 3 is FB_ERR_ARG, nothing
+/// changed.
 ///
 /// # Safety
 /// `core` is NULL or a live core; `data` is NULL or valid for `len` bytes.

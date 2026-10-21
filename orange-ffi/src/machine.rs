@@ -5,11 +5,10 @@
 
 use crate::{FbFile, FbStatus, Files, NotFound, game_id, put_str, read_at, sheet_text};
 use orange_core::Dreamcast;
-use orange_core::disc::{Disc, HD_LBA, chd, cue, gdi, ipbin};
+use orange_core::disc::{Disc, HD_LBA, chd, ipbin};
 use orange_core::maple::{self, Pad};
 use std::ffi::c_char;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
 use std::sync::atomic::Ordering;
 
 /// The picture's largest size: FbDisplay's max (bigger frame buffers are cropped).
@@ -24,6 +23,8 @@ const AUDIO_CAP: f64 = 9_600.0;
 /// Fields the lid stays open on a swap (CORE-ABI v1.3).
 const SWAP_FIELDS: u32 = 60;
 const PORTS: usize = 4;
+/// The largest state `state_save` makes and `state_load` reads (docs/ffi-v1.9.md: 64 MiB).
+pub const STATE_MAX: usize = 64 << 20;
 
 /// CORE-ABI v1.0 `FbInfo`.
 #[repr(C)]
@@ -110,17 +111,7 @@ fn open_disc(files: &Files) -> Result<(Disc, Identity), NotFound> {
     } else if first.size <= crate::SHEET_LIMIT
         && let Some(text) = sheet_text(files)
     {
-        let path = Path::new(name.as_str());
-        let mut open = |n: &str| files.open(n);
-        let first_word = text.split_whitespace().next().unwrap_or("");
-        let parsed = if first_word.parse::<u32>().is_ok() {
-            gdi::parse(&text, path, &mut open)
-        } else if text.lines().any(|l| l.trim_start().get(..4).is_some_and(|w| w.eq_ignore_ascii_case("FILE"))) {
-            cue::parse(&text, path, &mut open)
-        } else {
-            return Err(NotFound::NotDreamcast);
-        };
-        parsed.map_err(|_| read_error())?
+        crate::parse_sheet(files, name, &text).ok_or(NotFound::NotDreamcast)?.map_err(|_| read_error())?
     } else {
         return Err(NotFound::NotDreamcast);
     };
@@ -227,13 +218,18 @@ impl Core {
         self.audio = (self.audio + SAMPLE_RATE as f64 * FPS_DEN as f64 / FPS_NUM as f64).min(AUDIO_CAP);
     }
 
-    /// The machine as a state (`orange_core::state`): no disc, no saves, no host inputs.
-    pub fn state_save(&self) -> Vec<u8> {
-        self.dc.save_state()
+    /// The machine as a state (`orange_core::state`): no disc, no saves, no host inputs. None
+    /// past `STATE_MAX` (the doc's bound; never seen: the six exit titles' states are 27-28 MB).
+    pub fn state_save(&self) -> Option<Vec<u8>> {
+        Some(self.dc.save_state()).filter(|s| s.len() <= STATE_MAX)
     }
 
-    /// Another version's, another disc's or a damaged state is refused and changes nothing.
+    /// Another version's, another disc's, a damaged or an oversized state is refused and changes
+    /// nothing.
     pub fn state_load(&mut self, data: &[u8]) -> FbStatus {
+        if data.len() > STATE_MAX {
+            return FbStatus::ErrState;
+        }
         match self.dc.load_state(data) {
             Ok(()) => {
                 self.picture();
@@ -291,7 +287,8 @@ impl Core {
     }
 
     /// Exactly 131072 bytes at any time (v1.3: before the first frame the boot restore, after it
-    /// a swap); another length, or no such slot, is FB_ERR_SAVE and changes nothing.
+    /// a swap); another length, or a slot above 3, is FB_ERR_ARG and changes nothing. Layout 0
+    /// (the only one yet) is taken as it is; a later layout migrates earlier bytes here.
     pub fn card_write(&mut self, slot: u32, data: &[u8]) -> FbStatus {
         match self.vmu(slot) {
             Some(v) if data.len() == v.image.len() => {
@@ -299,7 +296,7 @@ impl Core {
                 v.dirty = false;
                 FbStatus::Ok
             }
-            _ => FbStatus::ErrSave,
+            _ => FbStatus::ErrArg,
         }
     }
 

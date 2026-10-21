@@ -12,3 +12,4 @@
 *.profdata binary
 # basket's shared disc-probe set: byte for byte, never line-ending converted
 orange-ffi/tests/disc-probe/** -text
+orange-ffi/tests/layouts/** -text
