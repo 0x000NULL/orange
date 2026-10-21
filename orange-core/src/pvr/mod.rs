@@ -15,15 +15,14 @@ pub mod ta;
 pub const REG_BASE: u32 = 0x005F_8000;
 /// The chip ID register (read only).
 pub const PVR_ID_REG: u32 = 0x005F_8000;
-/// **Candidate value:** observed as the compare operand at Soulcalibur's ID check (8C23A7A2h),
+/// **Candidate value:** observed as a register value at a title's ID check at runtime,
 /// 2026-10-18; other titles run the same check. Not from any dump or disassembly
 /// (2026-10-18; CLEAN-ROOM). Kept as this one constant so it can come out.
 pub const PVR_ID: u32 = 0x17FD_11DB;
 /// The revision register (read only).
 pub const PVR_REVISION_REG: u32 = 0x005F_8004;
-/// **Candidate value:** the lowest that passes the revision checks seen at runtime (Soulcalibur
-/// 8C23A7DCh compares with 1, then unsigned against 11h; 1 halts, 11h goes on, as does Crazy Taxi
-/// with the same check), 2026-10-18. Not from any dump or disassembly (CLEAN-ROOM).
+/// **Candidate value:** the lowest tried that Soulcalibur and Crazy Taxi accept: 1 (2026-10-18)
+/// and 10h (2026-10-21) halt both, 11h runs both. Not from any dump or disassembly (CLEAN-ROOM).
 pub const PVR_REVISION: u32 = 0x11;
 pub const REG_COUNT: usize = 0x2000 / 4;
 

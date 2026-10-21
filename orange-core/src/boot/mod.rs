@@ -181,8 +181,8 @@ pub fn syscall(dc: &mut Dreamcast, pc: u32) {
             (0, 1) => {
                 // CHECK_COMMAND (Comstedt): 0 no such request, 2 completed (0 if asked again),
                 // -1 failed. Extended status: word 2 = the bytes the request transferred (observed
-                // from SA2: 8C134A40h copies it, 8C10CC48h requires sectors x 2048 after a read;
-                // CLEAN-ROOM); the other three words are unknown and written 0.
+                // from SA2's register values at 8C10CC48h-8C10CC54h: equal to the request's
+                // sectors x 2048, seen for one-sector requests; CLEAN-ROOM); the other three words are unknown and written 0.
                 let (s, bytes) = dc.hle.gd_status.remove(&r[4]).unwrap_or((0, 0));
                 for i in 0..4 {
                     dc.bus.write32(r[5].wrapping_add(4 * i), if i == 2 { bytes } else { 0 });
