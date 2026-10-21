@@ -54,6 +54,32 @@ pub struct Aica {
     pub arm_watch: Option<ArmWatch>,
     /// The interrupts and timers the ARM sees (hypotheses; intc.rs).
     pub intc: intc::Intc,
+    /// When set, every write into the register area by either side (diagnostics, M5's survey).
+    pub reg_log: Option<RegLog>,
+}
+
+/// Writes into the register area, in order: the SH-4's at 00700000h-00707FFFh and the ARM's at
+/// 00800000h-0080FFFFh, each as that side addresses it (no mapping between the two assumed).
+#[derive(Clone, Debug, Default)]
+pub struct RegLog {
+    /// The field now running (set by `Dreamcast::run_field`).
+    pub field: u32,
+    /// The first REG_LOG_MAX writes as (field, side, address, value, ARM PC); side 0 is the SH-4
+    /// (PC 0), 1 the ARM.
+    pub writes: Vec<(u32, u8, u32, u32, u32)>,
+    /// How many there were.
+    pub count: u64,
+}
+
+pub const REG_LOG_MAX: usize = 4_000_000;
+
+impl RegLog {
+    fn push(&mut self, side: u8, a: u32, v: u32, pc: u32) {
+        self.count += 1;
+        if self.writes.len() < REG_LOG_MAX {
+            self.writes.push((self.field, side, a, v, pc));
+        }
+    }
 }
 
 /// The ARM's writes into sound RAM offsets `lo..=hi`: the first 256 as (ARM PC, offset, value),
@@ -83,6 +109,7 @@ impl Default for Aica {
             cpu_writes: 0,
             arm_watch: None,
             intc: intc::Intc::default(),
+            reg_log: None,
         }
     }
 }
@@ -103,6 +130,9 @@ impl Aica {
     }
 
     pub fn write(&mut self, a: u32, v: u32) {
+        if let Some(l) = self.reg_log.as_mut() {
+            l.push(0, a, v, 0);
+        }
         self.regs.insert(a & !3, v);
         if a & !3 == ARM_RESET {
             let run = v & 1 == 0;
@@ -125,8 +155,15 @@ impl Aica {
             return;
         }
         let mut cpu = std::mem::take(&mut self.arm);
-        let mut bus =
-            ArmBus { aram, other: &mut self.other, now: self.cycles, pc: 0, watch: self.arm_watch.as_mut(), intc: &mut self.intc };
+        let mut bus = ArmBus {
+            aram,
+            other: &mut self.other,
+            now: self.cycles,
+            pc: 0,
+            watch: self.arm_watch.as_mut(),
+            intc: &mut self.intc,
+            reg_log: self.reg_log.as_mut(),
+        };
         while bus.now < target {
             bus.pc = cpu.pc();
             let before = bus.now;
@@ -152,6 +189,7 @@ struct ArmBus<'a> {
     pc: u32,
     watch: Option<&'a mut ArmWatch>,
     intc: &'a mut intc::Intc,
+    reg_log: Option<&'a mut RegLog>,
 }
 
 impl ArmBus<'_> {
@@ -208,6 +246,11 @@ impl ArmBus<'_> {
                 }
             }
             None => {
+                if let Some(l) = self.reg_log.as_deref_mut()
+                    && (0x0080_0000..0x0081_0000).contains(&a)
+                {
+                    l.push(1, a, v, self.pc);
+                }
                 if intc::Intc::owns(a) {
                     self.intc.write(a, v);
                 }

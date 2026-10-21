@@ -50,6 +50,7 @@ fn main() -> ExitCode {
     let mut reg_reads: Vec<(u32, u32)> = Vec::new();
     let mut tracks = false;
     let mut tex_list = false;
+    let mut aica_regs: Option<PathBuf> = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => match args.next().and_then(|v| v.parse().ok()) {
@@ -221,6 +222,10 @@ fn main() -> ExitCode {
             // the VBR at each logged exception, and the words at VBR + 100h, + 400h, + 600h at the
             // end (the stall census, group A; runtime values only)
             "--vectors" => vectors = true,
+            "--aica-regs" => match args.next() {
+                Some(p) => aica_regs = Some(PathBuf::from(p)),
+                None => return usage("--aica-regs needs OUT.tsv"),
+            },
             // the system area's data reads against what our boot left there (group A)
             "--sys-reads" => sys_reads = true,
             // N -> every data read by address from field N on, with counts and the last value
@@ -395,6 +400,9 @@ fn main() -> ExitCode {
     }
     if aram_reads {
         dc.bus.aram_reads = Some(Default::default());
+    }
+    if aica_regs.is_some() {
+        dc.bus.aica.reg_log = Some(Default::default());
     }
     if let Some((lo, hi)) = arm_watch {
         dc.bus.aica.arm_watch = Some(orange_core::aica::ArmWatch { lo, hi, ..Default::default() });
@@ -734,6 +742,29 @@ fn main() -> ExitCode {
             let op = u32::from_le_bytes(dc.bus.aram[o..o + 4].try_into().unwrap());
             eprintln!("arm {a:06X}: {op:08X}  {}", orange_core::aica::arm::cpu::disasm::arm(op, a));
         }
+    }
+    if let (Some(out), Some(l)) = (&aica_regs, &dc.bus.aica.reg_log) {
+        // one write per line: field, side (sh4/arm), address, value, ARM PC; counts to stderr
+        let mut text = String::with_capacity(l.writes.len() * 40);
+        for &(f, side, a, v, pc) in &l.writes {
+            text.push_str(&format!(
+                "{f}	{}	{a:08X}	{v:08X}	{pc:08X}
+",
+                ["sh4", "arm"][side as usize]
+            ));
+        }
+        if let Err(e) = std::fs::write(out, text) {
+            eprintln!("aica regs: {}: {e}", out.display());
+            return ExitCode::from(2);
+        }
+        let sh4 = l.writes.iter().filter(|w| w.1 == 0).count();
+        eprintln!(
+            "aica regs: {} writes ({} logged: sh4 {sh4}, arm {}) to {}",
+            l.count,
+            l.writes.len(),
+            l.writes.len() - sh4,
+            out.display()
+        );
     }
     if let Some(w) = &dc.bus.aica.arm_watch {
         eprintln!("arm watch {:06X}-{:06X}: {} writes", w.lo, w.hi, w.count);

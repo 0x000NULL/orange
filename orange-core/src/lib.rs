@@ -131,6 +131,9 @@ impl Dreamcast {
         events.sort_by_key(|e| e.0);
         let mut next_ev = 0;
         self.bus.holly.log_field = self.field;
+        if let Some(l) = self.bus.aica.reg_log.as_mut() {
+            l.field = self.field as u32;
+        }
         while self.cpu.cycles < end {
             self.bus.onchip.now = self.cpu.cycles;
             if self.bus.watch.is_some() {
