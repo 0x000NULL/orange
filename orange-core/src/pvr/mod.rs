@@ -15,11 +15,10 @@ pub mod ta;
 pub const REG_BASE: u32 = 0x005F_8000;
 /// The chip ID register (read only).
 pub const PVR_ID_REG: u32 = 0x005F_8000;
-/// **Candidate value, its origin withdrawn (2026-10-28):** it was read as a register value at
-/// Soulcalibur's ID check, which is register stepping (CLEAN-ROOM "No register stepping"). Value
-/// variation supports that the check is exact (0 and 17FD11DAh both stop Soulcalibur and Crazy
-/// Taxi before their first disc read; this value runs both) but cannot derive the value. Waiting
-/// on a decision. Kept as this one constant so it can come out.
+/// **Grandfathered (2026-10-28):** a register value at a title's ID check, taken
+/// before that day's narrowing on register stepping; value variation confirms an exact check (0
+/// and 17FD11DAh both stop Soulcalibur and Crazy Taxi before their first disc read). Not to be
+/// extended by the same method; cite an allowed document if one ever gives it (CLEAN-ROOM).
 pub const PVR_ID: u32 = 0x17FD_11DB;
 /// The revision register (read only).
 pub const PVR_REVISION_REG: u32 = 0x005F_8004;

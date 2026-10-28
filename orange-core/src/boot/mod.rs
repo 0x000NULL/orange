@@ -245,17 +245,11 @@ pub const SYSINFO_AREA: u32 = 0x8C00_0068;
 /// the block is placed to make them the same field. Not from any dump (CLEAN-ROOM).
 pub const FACTORY_SYSINFO_AT: u32 = 0x1A056;
 
-/// The 12 bytes MvC2 compares with the start of the flash partition FLASHROM INFO gives it.
-/// **Origin withdrawn (2026-10-28):** read as the operand at MvC2's compare, one byte a run, which
-/// is register stepping (CLEAN-ROOM "No register stepping"); the script is deleted and the
-/// constant waits on a decision. Not yet written into the synthesized flash: with it alone MvC2's check still
-/// fails at a later step, and a header over erased data could mislead other titles (PROGRESS).
-pub const PARTITION_HEADER: [u8; 12] = [0x4B, 0x41, 0x54, 0x41, 0x4E, 0x41, 0x5F, 0x46, 0x4C, 0x41, 0x53, 0x48];
-/// The factory block's contents: FFh except the field at offset 8, "00" (3030h). **Candidate value,
-/// its origin withdrawn (2026-10-28):** it was read as Crazy Taxi's compare operand (register
-/// stepping, CLEAN-ROOM "No register stepping"). Value variation: with 3030h Crazy Taxi reads
-/// 8C000070h and goes on; with FFFFh or 3031h it drives A30100C0h, which a retail console does not
-/// answer. That supports an exact check but cannot derive the value; pending a decision.
+/// The factory block's contents: FFh except the field at offset 8, "00" (3030h). **Grandfathered
+/// (2026-10-28):** a compare operand seen at runtime, taken before that day's narrowing on
+/// register stepping; value variation confirms an exact check (with FFFFh or 3031h Crazy Taxi
+/// drives A30100C0h, which a retail console does not answer). Not to be extended by the same
+/// method; cite an allowed document if one ever gives it (CLEAN-ROOM).
 pub const FACTORY_SYSINFO: [u8; 24] = {
     let mut b = [0xFF; 24];
     b[8] = b'0';
