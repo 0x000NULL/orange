@@ -6,9 +6,10 @@
 //!
 //! Every golden here is **interim, untextured (texturing off by default)**: reviewed 2026-10-20;
 //! each changes once, when texturing goes on by default, and that change gets its own review.
+//! M5's audio golden (SA2's sound) sits here too, pinned after a listening pass, not a contact sheet.
 
 use orange_core::maple::BUTTON_START;
-use orange_test::{boot_and_render_pressing, frame_sha1};
+use orange_test::{boot_and_listen, boot_and_render_pressing, frame_sha1, sound_sha1};
 use std::path::PathBuf;
 
 fn disc(rel: &str) -> Option<PathBuf> {
@@ -46,6 +47,23 @@ fn sa2_title_screen_interim_untextured() {
 #[cfg_attr(debug_assertions, ignore = "title runs need --release")]
 fn sa2_intro_logo_interim_untextured() {
     golden(SA2, 2300, "d4895eb2cc6bca572600050061fb37b1692e075d");
+}
+
+/// SA2's first 2400 fields of sound (40 s at 48 kHz): the SHA-1 of the samples as a WAV's data
+/// chunk. Pinned 2026-10-28 after a listening pass of exactly this render
+/// (sa2-39db21c-pitch-loop-unverified.flac, whose STREAMINFO MD5 the same samples reproduce):
+/// "the sound is fine", recognisable, pitch right, loops OK. **Interim**: it pins our provisional
+/// pitch, loop, pan and gain and no envelope (CLEAN-ROOM "M5"), so it moves whenever any of those
+/// is modelled, and each move gets a new listen.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "title runs need --release")]
+fn sa2_sound_2400_fields_interim_no_envelope() {
+    let Some(path) = disc(SA2) else {
+        eprintln!("skipped: {SA2} not under ORANGE_ROMS");
+        return;
+    };
+    let sound = boot_and_listen(&path, 2400).unwrap();
+    assert_eq!((sound.len() / 2, sound_sha1(&sound).as_str()), (1_921_919, "914f59bdf29cf4142b4bc6036f73aa7ec61559b9"));
 }
 
 /// Soulcalibur's title screen: the reviewed picture. First pinned at f900, where the title waited

@@ -42,6 +42,24 @@ pub fn boot_and_render_pressing(path: &Path, fields: u32, presses: &[(u16, u32, 
     Ok(dc)
 }
 
+/// `boot_and_render` collecting the AICA's output over every field, as `orange-test --wav` does:
+/// interleaved stereo 16-bit frames at `aica::channel::OUT_RATE`.
+pub fn boot_and_listen(path: &Path, fields: u32) -> Result<Vec<i16>, String> {
+    let mut dc = Dreamcast::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    dc.render_hook = Some(Box::new(orange_sw::render_job));
+    let mut sound = Vec::new();
+    for _ in 0..fields {
+        dc.run_field();
+        sound.append(&mut dc.bus.aica.out);
+    }
+    Ok(sound)
+}
+
+/// SHA-1 of interleaved 16-bit samples as little-endian bytes (a WAV's data chunk): audio goldens.
+pub fn sound_sha1(samples: &[i16]) -> String {
+    sha1(&samples.iter().flat_map(|s| s.to_le_bytes()).collect::<Vec<u8>>())
+}
+
 /// Whether a test that needs `var` should run: false (skip) when it is unset, unless
 /// ORANGE_TESTS_REQUIRED=1, which turns the skip into a failure.
 pub fn env_dir(var: &str) -> Option<PathBuf> {
