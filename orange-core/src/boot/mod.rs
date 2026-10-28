@@ -66,6 +66,9 @@ pub struct Hle {
     /// The drive's lid: None closed; Some(n) open, closing after n more fields (`LID_HELD`: until
     /// a disc is given). Set by `Dreamcast::swap_disc`.
     pub lid: Option<u32>,
+    /// Run-only value variation (diagnostics, `orange-test --gd-word2`): CHECK_COMMAND's word 2
+    /// as the request's sectors x this, in place of x 2048.
+    pub word2_per_sector: Option<u32>,
 }
 
 /// `Hle::lid` held open with no disc to close on.
@@ -192,7 +195,7 @@ pub fn syscall(dc: &mut Dreamcast, pc: u32) {
                 dc.hle.log.push(format!("GD cmd {} params @{:08X} [{}] pr {:08X}", r[4], r[5], ps.join(" "), dc.cpu.pr));
                 let status = match r[4] {
                     17 => match gd_read(dc, p[0], p[1], p[2]) {
-                        2 => (2, p[1].wrapping_mul(crate::disc::SECTOR as u32)),
+                        2 => (2, p[1].wrapping_mul(dc.hle.word2_per_sector.unwrap_or(crate::disc::SECTOR as u32))),
                         s => (s, 0),
                     },
                     _ => (2, 0),
@@ -203,9 +206,10 @@ pub fn syscall(dc: &mut Dreamcast, pc: u32) {
             }
             (0, 1) => {
                 // CHECK_COMMAND (Comstedt): 0 no such request, 2 completed (0 if asked again),
-                // -1 failed. Extended status: word 2 = the bytes the request transferred (observed
-                // from SA2's register values at 8C10CC48h-8C10CC54h: equal to the request's
-                // sectors x 2048, seen for one-sector requests; CLEAN-ROOM); the other three words are unknown and written 0.
+                // -1 failed. Extended status: word 2 = the request's sectors x 2048 (value variation,
+                // 2026-10-28: SA2's one-sector reads go on only with 800h, not with sectors x 0, 1,
+                // 1024 or 4096; the scaling with the count is ours; CLEAN-ROOM); the other three
+                // words are unknown and written 0.
                 let (s, bytes) = dc.hle.gd_status.remove(&r[4]).unwrap_or((0, 0));
                 for i in 0..4 {
                     dc.bus.write32(r[5].wrapping_add(4 * i), if i == 2 { bytes } else { 0 });
@@ -242,14 +246,16 @@ pub const SYSINFO_AREA: u32 = 0x8C00_0068;
 pub const FACTORY_SYSINFO_AT: u32 = 0x1A056;
 
 /// The 12 bytes MvC2 compares with the start of the flash partition FLASHROM INFO gives it.
-/// **Observed** from MvC2's compare at 8C18B0B8h, 12 runs, one byte each
-/// (`scripts/observe-flash-header.sh`); not from any dump, disassembly or reading of the title's
-/// data (CLEAN-ROOM). Not yet written into the synthesized flash: with it alone MvC2's check still
+/// **Origin withdrawn (2026-10-28):** read as the operand at MvC2's compare, one byte a run, which
+/// is register stepping (CLEAN-ROOM "No register stepping"); the script is deleted and the
+/// constant waits on a decision. Not yet written into the synthesized flash: with it alone MvC2's check still
 /// fails at a later step, and a header over erased data could mislead other titles (PROGRESS).
 pub const PARTITION_HEADER: [u8; 12] = [0x4B, 0x41, 0x54, 0x41, 0x4E, 0x41, 0x5F, 0x46, 0x4C, 0x41, 0x53, 0x48];
 /// The factory block's contents: FFh except the field at offset 8, "00" (3030h). **Candidate value,
-/// determined by testing:** a title compares the word at 8C000070h with 3030h and, if different,
-/// drives a hardware block at A30100C0h that a retail console does not answer. Not from any dump.
+/// its origin withdrawn (2026-10-28):** it was read as Crazy Taxi's compare operand (register
+/// stepping, CLEAN-ROOM "No register stepping"). Value variation: with 3030h Crazy Taxi reads
+/// 8C000070h and goes on; with FFFFh or 3031h it drives A30100C0h, which a retail console does not
+/// answer. That supports an exact check but cannot derive the value; pending a decision.
 pub const FACTORY_SYSINFO: [u8; 24] = {
     let mut b = [0xFF; 24];
     b[8] = b'0';

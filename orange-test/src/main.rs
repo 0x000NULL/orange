@@ -48,6 +48,9 @@ fn main() -> ExitCode {
     let mut regs_at: Option<u32> = None;
     let mut flash_writes: Vec<(usize, Vec<u8>)> = Vec::new();
     let mut reg_reads: Vec<(u32, u32)> = Vec::new();
+    let mut gd_word2: Option<u32> = None;
+    let mut sysinfo8: Option<u16> = None;
+    let mut pvr_regs: Vec<(u32, u32)> = Vec::new();
     let mut tracks = false;
     let mut tex_list = false;
     let mut aica_regs: Option<PathBuf> = None;
@@ -305,6 +308,27 @@ fn main() -> ExitCode {
             // every texture the census saw (no cap), with its code, VQ/mip bits and how many of its
             // bytes lie in a render target; then the targets (diagnostics, counts only)
             "--tex-list" => tex_list = true,
+            // N (decimal): CHECK_COMMAND's word 2 = sectors x N (value variation, run-only)
+            "--gd-word2" => match args.next().and_then(|v| v.parse::<u32>().ok()) {
+                Some(n) => gd_word2 = Some(n),
+                None => return usage("--gd-word2 needs a number (bytes per sector)"),
+            },
+            // ADDR=VAL (hex): a read-only PVR register (ID 005F8000, REVISION 005F8004) reads VAL
+            // (value variation, run-only)
+            "--pvr-reg" => match args.next().and_then(|v| {
+                let (a, val) = v.split_once('=')?;
+                let a = u32::from_str_radix(a, 16).ok()?;
+                (a == 0x005F_8000 || a == 0x005F_8004).then_some((a, u32::from_str_radix(val, 16).ok()?))
+            }) {
+                Some(r) => pvr_regs.push(r),
+                None => return usage("--pvr-reg needs 5F8000=VAL or 5F8004=VAL (hex)"),
+            },
+            // VAL (hex, 16 bits): the factory block's word at offset 8 (8C000070h, and the flash's
+            // copy at 1A05Eh) reads VAL (value variation, run-only)
+            "--sysinfo8" => match args.next().and_then(|v| u16::from_str_radix(&v, 16).ok()) {
+                Some(v) => sysinfo8 = Some(v),
+                None => return usage("--sysinfo8 needs a 16-bit hex value"),
+            },
             "--flash-write" => match args.next().and_then(|v| {
                 let (off, hex) = v.split_once('=')?;
                 let off = u32::from_str_radix(off, 16).ok()? as usize;
@@ -349,6 +373,15 @@ fn main() -> ExitCode {
     }
     // a run-only patch of the synthesized flash (observation runs; never written to disk)
     dc.bus.reg_reads.extend(reg_reads.iter().copied());
+    dc.hle.word2_per_sector = gd_word2;
+    if let Some(v) = sysinfo8 {
+        dc.bus.write16(orange_core::boot::SYSINFO_AREA + 8, v);
+        let at = (orange_core::boot::FACTORY_SYSINFO_AT + 8) as usize;
+        dc.bus.flash[at..at + 2].copy_from_slice(&v.to_le_bytes());
+    }
+    for &(a, v) in &pvr_regs {
+        dc.bus.pvr.regs[((a - 0x005F_8000) / 4) as usize] = v;
+    }
     if tracks {
         if disc.extension().is_some_and(|e| e.eq_ignore_ascii_case("chd")) {
             match orange_core::disc::chd::metadata(&disc) {
@@ -367,6 +400,10 @@ fn main() -> ExitCode {
             Some(f) => f.copy_from_slice(bytes),
             None => return usage("--flash-write lies outside the flash"),
         }
+    }
+    if regs_at.is_some() && !dc.own_program() {
+        // registers are never stepped on a title (2026-10-28; CLEAN-ROOM)
+        return usage("--regs-at is for our own programs only (tests/roms), not titles");
     }
     dc.regs_at = regs_at.map(|pc| (pc, Vec::new()));
     // the texture-code census (counts only): textured polygons per word-3 code (bits 29-27), with
@@ -802,7 +839,6 @@ fn main() -> ExitCode {
         }
     }
     for (pc, (n, v)) in dc.bus.watch_pcs.clone() {
-        // the next two instructions show what is done with the value (a test, a mask)
         eprintln!("watch pc {pc:08X} x{n} last {v:08X}");
     }
     if let Some(r) = &dc.pc_ring {
@@ -813,13 +849,16 @@ fn main() -> ExitCode {
         }
         eprintln!("pcs (frozen at {:08X?}, watch hit {:08X?}):", r.frozen_at, dc.bus.watch_hit);
         let n = r.ring.len();
-        for (i, (pc, sr, regs)) in r.ring.iter().enumerate() {
-            // the registers in full for the last 8 instructions, R0 before that
-            if pcs_full || i + 8 >= n {
-                let rs: Vec<String> = regs.iter().map(|v| format!("{v:08X}")).collect();
-                eprintln!("pc {pc:08X} sr {sr:08X} r {}", rs.join(" "));
-            } else {
-                eprintln!("pc {pc:08X} sr {sr:08X} r0 {:08X}", regs[0]);
+        for (i, (pc, regs)) in r.ring.iter().enumerate() {
+            // on our own programs: the registers in full for the last 8 instructions, R0 before
+            // that; on a title PCs only
+            match regs {
+                Some((sr, regs)) if pcs_full || i + 8 >= n => {
+                    let rs: Vec<String> = regs.iter().map(|v| format!("{v:08X}")).collect();
+                    eprintln!("pc {pc:08X} sr {sr:08X} r {}", rs.join(" "));
+                }
+                Some((sr, regs)) => eprintln!("pc {pc:08X} sr {sr:08X} r0 {:08X}", regs[0]),
+                None => eprintln!("pc {pc:08X}"),
             }
         }
     }

@@ -81,3 +81,29 @@ fn own_programs_are_current() {
         assert!(listed.contains(&out), "{out} missing from MANIFEST");
     }
 }
+
+/// Registers are recorded for our own programs only (2026-10-28): the same run of
+/// hello with its IP.BIN's maker changed records PCs alone in the ring and nothing at `regs_at`.
+#[test]
+fn registers_only_on_our_own_programs() {
+    let run = |own: bool| {
+        let mut dc = boot_and_run(&own_image("hello", "gdi"), 2).unwrap();
+        if !own {
+            dc.hle.meta.as_mut().unwrap().maker_id = "SEGA ENTERPRISES".into();
+        }
+        assert_eq!(dc.own_program(), own);
+        dc.pc_ring = Some(Default::default());
+        dc.regs_at = Some((dc.cpu.pc, Vec::new()));
+        for _ in 0..2 {
+            dc.run_field();
+        }
+        let ring = dc.pc_ring.unwrap().ring;
+        assert!(!ring.is_empty());
+        (ring.iter().all(|e| e.1.is_some()), ring.iter().all(|e| e.1.is_none()), dc.regs_at.unwrap().1.len())
+    };
+    let (all_regs, _, _) = run(true);
+    assert!(all_regs, "our own program: every entry carries its registers");
+    let (_, pcs_only, seen) = run(false);
+    assert!(pcs_only, "any other disc: PCs only");
+    assert_eq!(seen, 0, "any other disc: nothing at regs_at");
+}

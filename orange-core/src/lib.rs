@@ -22,6 +22,10 @@ const AICA_SLICE: u64 = 2048;
 /// Our programs' mailbox (tests/roms/common): magic `OTTY`, then a heartbeat, a status and a count.
 pub const MAILBOX: u32 = 0x8CFF_0000;
 pub const MAILBOX_MAGIC: u32 = u32::from_le_bytes(*b"OTTY");
+/// `orange-mkdisc`'s IP.BIN maker and product fields (mkdisc.rs): our own programs
+/// (`Dreamcast::own_program`).
+pub const OWN_MAKER: &str = "ORANGE HOMEBREW";
+pub const OWN_PRODUCT: &str = "T-ORANGE";
 
 pub struct Dreamcast {
     pub cpu: sh4::Sh4,
@@ -32,8 +36,8 @@ pub struct Dreamcast {
     pub field: u64,
     /// When set, the last instructions run (diagnostics; see `PcRing`).
     pub pc_ring: Option<PcRing>,
-    /// When set, R0-R15 each time the instruction at this PC is about to run, the first 65536
-    /// (diagnostics: a compare's operands as the title checks them).
+    /// When set, R0-R15 each time the instruction at this PC is about to run, the first 65536.
+    /// Our own programs only (`own_program`): on any other disc nothing is recorded.
     pub regs_at: Option<(u32, Vec<[u32; 16]>)>,
     /// The renderer: given each render started (STARTRENDER) and video RAM (its 32-bit view).
     /// orange-core has no renderer of its own; without a hook renders are dropped.
@@ -42,14 +46,18 @@ pub struct Dreamcast {
 
 pub type RenderHook = Box<dyn FnMut(&pvr::RenderJob, &mut [u8])>;
 
-/// The last `PcRing::LEN` instructions run as (PC, SR, R0-R15 after it), frozen at the first jump
-/// into the boot ROM area (physical 0-1FFFFFh), where no program should go once booted, at a branch
-/// to itself (the same PC, SR and registers twice running), or 16 instructions after a watched
-/// access. No opcodes: a title's instructions are never decoded or printed (rule of
-/// 2026-10-21; CLEAN-ROOM).
+/// The last `PcRing::LEN` instructions run as their PCs, frozen at the first jump into the boot ROM
+/// area (physical 0-1FFFFFh), where no program should go once booted, at a branch to itself (the
+/// same entry twice running), or 16 instructions after a watched access. No opcodes: a title's
+/// instructions are never decoded or printed (2026-10-21). On a title the ring holds
+/// PCs only: SR and R0-R15 are recorded for our own programs alone (`own_program`; rule of
+/// 2026-10-28; CLEAN-ROOM).
+/// SR and R0-R15 after an instruction, kept only on our own programs.
+pub type RingRegs = (u32, [u32; 16]);
+
 #[derive(Clone, Debug, Default)]
 pub struct PcRing {
-    pub ring: std::collections::VecDeque<(u32, u32, [u32; 16])>, // pc, sr, r
+    pub ring: std::collections::VecDeque<(u32, Option<RingRegs>)>, // pc, (sr, r) on our programs
     /// The PC that froze the ring.
     pub frozen_at: Option<u32>,
     /// The field it froze in and the rule that froze it.
@@ -118,6 +126,18 @@ impl Dreamcast {
         Self::with_disc(disc::open(path)?)
     }
 
+    /// Whether the machine runs one of our own MIT programs: no disc (our ROM image alone), or a
+    /// disc whose IP.BIN carries `orange-mkdisc`'s maker and product. The only gate on recording
+    /// registers (`PcRing`, `regs_at`); a title's registers are never stepped (rule of
+    /// 2026-10-28).
+    pub fn own_program(&self) -> bool {
+        match (&self.disc, &self.hle.meta) {
+            (None, _) => true,
+            (Some(_), Some(m)) => m.maker_id == OWN_MAKER && m.product == OWN_PRODUCT,
+            (Some(_), None) => false,
+        }
+    }
+
     /// Runs one field's worth of instructions.
     pub fn run_field(&mut self) {
         let end = self.cpu.cycles + CYCLES_PER_FIELD;
@@ -134,12 +154,14 @@ impl Dreamcast {
         if let Some(l) = self.bus.aica.reg_log.as_mut() {
             l.field = self.field as u32;
         }
+        let own = self.own_program();
         while self.cpu.cycles < end {
             self.bus.onchip.now = self.cpu.cycles;
             if self.bus.watch.is_some() {
                 self.bus.watch_pc = self.cpu.pc;
             }
             if let Some((at, seen)) = self.regs_at.as_mut()
+                && own
                 && self.cpu.pc == *at
                 && seen.len() < 65_536
             {
@@ -155,9 +177,9 @@ impl Dreamcast {
             if let Some(r) = self.pc_ring.as_mut()
                 && r.frozen_at.is_none()
             {
-                let entry = (self.cpu.cur_pc, self.cpu.sr, self.cpu.r);
+                let entry = (self.cpu.cur_pc, own.then_some((self.cpu.sr, self.cpu.r)));
                 if r.ring.back() == Some(&entry) {
-                    // the same PC with the same registers again: a branch to itself (a halt)
+                    // the same entry again: a branch to itself (a halt)
                     r.frozen_at = Some(self.cpu.cur_pc);
                     r.frozen_by = Some((self.field, "a branch to itself"));
                 } else {
