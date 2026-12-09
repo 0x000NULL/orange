@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Title probes (the nightly; .github/workflows/nightly.yml). Each title in scripts/title-probes.txt
+# Title probes (run by hand: CI has no discs). Each title in scripts/title-probes.txt
 # boots headless from a temporary copy of its disc folder for its fields; the run's summary line,
 # a few register-access counts, the texture-code census (counts only, no floors) and the last
 # frame's sha256 go to <out>/<name>.log (never the frame or the disc), and the probe's floors are

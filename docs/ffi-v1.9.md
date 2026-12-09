@@ -1,7 +1,7 @@
 # Orange's C ABI for the apps, CORE-ABI v1.9 (`orange-ffi`, prefix `fb_orange_`)
 
-Status: **FROZEN 2026-10-21 at 270b2f0**, agreed by both apps (Android's
-final pass; iOS's three conditions applied at 270b2f0): its Linux-box gate (workspace tests debug
+Status: **FROZEN 2026-10-21 at f1b895c**, agreed by both apps (Android's
+final pass; iOS's three conditions applied at f1b895c): its Linux-box gate (workspace tests debug
 and release, clippy, the title goldens and the six exit titles' state round trips) and branch CI
 run **39675002191** green. Any change is a new CORE-ABI revision. M7 and
 M4, gated on hello, cputest and fbtest. CORE-ABI **v1.9** (Peach's v1.8 came first). The interface
@@ -231,7 +231,7 @@ case-insensitive; one not given is `FB_ERR_IO`.
 
 ## The disc probe
 
-Orange's row in basket's [DISC-PROBE.md](../../basket/docs/DISC-PROBE.md): a Dreamcast disc is
+Orange's row in basket's [DISC-PROBE.md](https://github.com/0x000NULL/fruit-basket/blob/main/docs/DISC-PROBE.md): a Dreamcast disc is
 one whose **IP.BIN, at the first sector of the boot track, starts with the 16 bytes
 `SEGA SEGAKATANA `** (with the trailing space). The boot track is the first data track of the
 high-density area: track 3, at LBA 45000. Sources: docs/CLEAN-ROOM.md ("Facts observed", "House

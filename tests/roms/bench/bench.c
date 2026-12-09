@@ -1,4 +1,4 @@
-/* bench (MIT): a steady mix of what games do, for speed numbers (PROGRESS "Speed"). Each round
+/* bench (MIT): a steady mix of what games do, for speed numbers. Each round
    transforms 256 vertices with FTRV, sums a 4 KB table with integer arithmetic and branches, and
    copies 1 KB; then it beats the mailbox's heartbeat. It never ends. */
 #include "ort.h"

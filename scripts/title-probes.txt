@@ -1,4 +1,4 @@
-# The nightly's title probes (scripts/title-probes.sh). One per line:
+# The title probes (scripts/title-probes.sh). One per line:
 #   name | disc, relative to ORANGE_ROMS (its whole folder is copied) | fields | checks
 # Checks are floors on what a run measured: exit=0, unimpl=0 (no unimplemented instruction),
 # renders>=N (STARTRENDER writes), ch2>=N (005F6808h writes), gd17>=N (GD reads); fiqs (FIQs the

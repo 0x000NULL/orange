@@ -5,8 +5,8 @@
 //! otherwise:**
 //! - RE:CV uploads its driver to sound RAM 00800000h by G2 DMA, writes 0 to 00702C00h, then waits
 //!   for the word at 008000F8h to become 43455845h (held in r12 at its compare). **Hypothesis:**
-//!   00702C00h bit 0 holds the ARM in reset; the HLE boot leaves it held (the brief: "the AICA
-//!   stopped"), and a write with bit 0 clear starts it at address 0, the start of sound RAM.
+//!   00702C00h bit 0 holds the ARM in reset; the HLE boot leaves it held (the AICA
+//!   stopped at boot), and a write with bit 0 clear starts it at address 0, the start of sound RAM.
 //! - The ARM sees sound RAM from address 0 (the driver's vector table is the first bytes uploaded).
 //!   Everything else it touches goes to `other` and is logged, for the driver to show its map.
 //! - The ARM's clock: **provisional** 1/8 of the SH-4's (no allowed source read gives it yet).

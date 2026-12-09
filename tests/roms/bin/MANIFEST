@@ -3,8 +3,8 @@
 # snapshot 20261015T000000Z
 # compiler sh4-linux-gnu-gcc (Debian 12.2.0-13) 12.2.0
 # chdman chdman - MAME Compressed Hunks of Data (CHD) manager 0.251 (unknown)
-64e4a066ff0586d6a312bc26645d9d23f9a768af  tests/roms/aicatest/aicatest.c
-0b9ac08aa242a453751dca1197fd0c74e256be58  tests/roms/bench/bench.c
+1cbf015ed0a2e1ceaf79af6ef5d94c5811239d94  tests/roms/aicatest/aicatest.c
+3e5d85d5f39f8b5df30f4fff8af4d7dbdced2cd1  tests/roms/bench/bench.c
 6c1aca414f3d8d36b17c8490589202fd76084cbe  tests/roms/common/crt0.S
 0065b415e887b5cf51d823dd02def810d90cf64e  tests/roms/common/dc.ld
 a0176e94b7b4346a0333e54697141714b2193a0d  tests/roms/common/ort.c
@@ -14,7 +14,7 @@ dc6f7b1e4ffe0b2b8c9077c8b949406d0f5bd216  tests/roms/cputest/vectors.S
 a9c3f78d62fbbe600964e79b08d8c9c459eca7ed  tests/roms/fbtest/fbtest.c
 071489cf2299019365a8b74f959a13cad5966265  tests/roms/hello/hello.c
 aa2f92ad9813f37f007dedb279fb8fe803027146  orange-test/src/mkdisc.rs
-90e1c7666ccab7e954f0450fee2e1101a40a3b74  scripts/build-test-roms.sh
+639e864e4a877081c9261d63933388f3b2d1378e  scripts/build-test-roms.sh
 1752ced722e845d5f294532c196be75abf1b8b96  scripts/rom-compile.sh
 2e9c5d975fd3dc9ea501c1a7b884d47a0f1f0c44  scripts/rom-toolchain-pin.txt
 85b7a9957ab60b110e504c516731083f5a1ef37c  tests/roms/bin/aicatest/aicatest.chd

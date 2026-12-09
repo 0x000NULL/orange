@@ -487,7 +487,7 @@ mod tests {
         let (scene, _) = scene_from_job(&job);
         assert!(!texturing(), "never set by a test");
         assert_eq!(scene.opaque.len(), 1);
-        assert_eq!(scene.opaque[0].1, None, "drawn in its vertex colour, as before 602a3f0");
+        assert_eq!(scene.opaque[0].1, None, "drawn in its vertex colour, as before e1ddbaf");
     }
 
     #[test]

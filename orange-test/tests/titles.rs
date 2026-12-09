@@ -51,7 +51,7 @@ fn sa2_intro_logo_interim_untextured() {
 
 /// SA2's first 2400 fields of sound (40 s at 48 kHz): the SHA-1 of the samples as a WAV's data
 /// chunk. Pinned 2026-10-28 after a listening pass of exactly this render
-/// (sa2-39db21c-pitch-loop-unverified.flac, whose STREAMINFO MD5 the same samples reproduce):
+/// (sa2-612bce9-pitch-loop-unverified.flac, whose STREAMINFO MD5 the same samples reproduce):
 /// "the sound is fine", recognisable, pitch right, loops OK. **Interim**: it pins our provisional
 /// pitch, loop, pan and gain and no envelope (CLEAN-ROOM "M5"), so it moves whenever any of those
 /// is modelled, and each move gets a new listen.

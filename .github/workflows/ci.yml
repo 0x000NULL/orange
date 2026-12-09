@@ -1,0 +1,58 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: cargo test + own programs
+    # GitHub-hosted only: this repository is public and never uses self-hosted runners. No GPU and
+    # no discs here: the software renderer and the interpreter; title tests skip.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim, aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - name: curl, unzip and a C toolchain for the test suites
+        run: sudo apt-get update && sudo apt-get install -y curl unzip pkg-config make gcc libc6-dev
+      - name: Cache the test suites
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/orange-tests
+          key: orange-tests-${{ hashFiles('scripts/tests-pin.txt', 'scripts/fetch-tests.sh') }}
+      - name: TestFloat 3e vectors (built from the pinned tarballs with the host gcc)
+        # fetch-tests.sh checks each tarball's sha256 and is a no-op when its STAMP matches; the FPU
+        # test fails, never skips, if the vectors are missing (ORANGE_TESTS_REQUIRED below).
+        run: sh scripts/fetch-tests.sh "$RUNNER_TEMP/orange-tests"
+      - name: cargo test, debug (overflow checks)
+        env:
+          ORANGE_TESTS_DIR: ${{ runner.temp }}/orange-tests
+          ORANGE_TESTS_REQUIRED: "1"
+        run: cargo test --workspace --locked
+      - name: cargo test --release
+        env:
+          ORANGE_TESTS_DIR: ${{ runner.temp }}/orange-tests
+          ORANGE_TESTS_REQUIRED: "1"
+        run: cargo test --workspace --release --locked
+      - name: orange-ffi for iOS (device and simulator)
+        # CORE-ABI: the rlib the Fruit Basket iOS app links must build for both.
+        run: |
+          cargo build --locked -p orange-ffi --target aarch64-apple-ios
+          cargo build --locked -p orange-ffi --target aarch64-apple-ios-sim
+      - name: orange-ffi for Android (check)
+        # A check needs no NDK linker.
+        run: cargo check --locked -p orange-ffi --target aarch64-linux-android
+      - name: orange-core's tests for ARM64 (check)
+        # The core has no architecture-specific code; its tests must keep building for phones.
+        run: cargo check --locked -p orange-core --tests --target aarch64-linux-android

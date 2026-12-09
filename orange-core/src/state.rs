@@ -1,5 +1,5 @@
 //! Save states (M4, docs/ffi-v1.9.md "Not in this draft"): the machine as bytes and back. Mango's
-//! framework (`mango-core/src/state.rs` at 0e6da76, house code: CLEAN-ROOM "House code copied
+//! framework (`mango-core/src/state.rs` at 9d84768, house code: CLEAN-ROOM "House code copied
 //! in"), with Orange's magic and identity.
 //!
 //! Layout, little-endian and independent of the host (every `usize` as a u64): the magic

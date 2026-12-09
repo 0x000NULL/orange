@@ -1,0 +1,26 @@
+Orange
+Copyright (c) 2026 Ethan Aldrich
+
+The source code in this repository is licensed under the MIT License (see LICENSE).
+
+Names and marks
+---------------
+The names "Fruit Basket" and "Orange" and the other fruit names of the Fruit Basket emulators,
+their marks, the application icons, and the artwork in docs/branding/ (and the copies of that
+artwork elsewhere in this repository) are not licensed under the MIT License. You may refer to
+the project by name. A build you distribute from modified source must use a different name and
+icon, and must not suggest that it is the official project.
+
+Fonts
+-----
+Orange bundles no fonts. The desktop window, when it arrives, takes its fonts from the basket-ui
+crate (https://github.com/0x000NULL/fruit-basket), which carries their SIL Open Font License 1.1
+texts.
+
+Test data
+---------
+The test programs in tests/roms/ are Orange's own (MIT). orange-ffi/tests/disc-probe/ is the
+Fruit Basket launcher's synthetic disc-probe set (MIT, built by code, no bytes from any disc).
+Third-party test data (Berkeley TestFloat/SoftFloat 3e, BSD-3-Clause) is downloaded by
+scripts/fetch-tests.sh at a pinned version and is never committed; its sources and licences are
+listed in docs/CLEAN-ROOM.md. No game disc, BIOS or flash image is part of this repository.
